@@ -1,4 +1,4 @@
-@prefix git-lex: <https://repolex.ai/ontology/git-lex/> .
+@prefix subtexture: <https://repolex.ai/ontology/subtexture/> .
 @prefix ravel:   <https://repolex.ai/ontology/ravel/> .
 @prefix owl:     <http://www.w3.org/2002/07/owl#> .
 @prefix rdfs:    <http://www.w3.org/2000/01/rdf-schema#> .
@@ -8,10 +8,10 @@
     a owl:Ontology ;
     rdfs:label "Ravel ontology" ;
     rdfs:comment "Transcript-graph vocabulary: conversational turns and the reader-annotation layer over them. Graph-only — no authored documents." ;
-    owl:versionInfo "0.6.0" .
+    owl:versionInfo "0.7.0" .
 
 ravel:Turn a owl:Class ;
-    rdfs:subClassOf git-lex:Thing ;
+    rdfs:subClassOf subtexture:Thing ;
     rdfs:label "Turn" ;
     rdfs:comment "One conversational event in a transcript (a user or assistant message). Written by ravel's projector, never authored by hand." .
 
@@ -35,7 +35,7 @@ ravel:role a owl:DatatypeProperty ;
 
 ravel:timestamp a owl:DatatypeProperty ;
     rdfs:label "timestamp" ;
-    rdfs:comment "When this turn happened. THE FEDERATION TIME ANCHOR: shared xsd:dateTime contract with pan:createdAt (and git2:xsdDateTimeDerived) — cross-store time-window joins depend on this staying xsd:dateTime. Do not 'improve' it." ;
+    rdfs:comment "When this turn happened. THE FEDERATION TIME ANCHOR: shared xsd:dateTime contract with pan:renderRequestDate and pan:mediaCreatedDate (and git2:xsdDateTimeDerived) — cross-store time-window joins depend on this staying xsd:dateTime. Do not 'improve' it." ;
     rdfs:domain ravel:Turn ;
     rdfs:range xsd:dateTime .
 
@@ -56,6 +56,18 @@ ravel:modelSetting a owl:DatatypeProperty ;
     rdfs:comment "The model setting in force for this turn, as the harness last announced it in this conversation (Antigravity's Model Selection notices, e.g. 'Gemini 4 Argon (Medium)'). A setting, not a report of what ran: a change made outside the conversation is not seen." ;
     rdfs:domain ravel:Turn ;
     rdfs:range xsd:string .
+
+ravel:relatedToId a owl:ObjectProperty ;
+    rdfs:label "relatedToId" ;
+    rdfs:comment "Another Thing this one relates to: in the memory graph, a note to each turn it was written from, and a merge to its two halves." ;
+    owl:equivalentProperty subtexture:relatedToId ;
+    rdfs:domain subtexture:Thing ;
+    rdfs:range subtexture:Thing .
+
+ravel:NamedGraph a owl:Class ;
+    rdfs:subClassOf subtexture:NamedGraph ;
+    rdfs:label "NamedGraph" ;
+    rdfs:comment "One named graph in a soul's ravel store, one per transcript plus memory-v1; no node carries this type yet, so match graphs with GRAPH ?g and not by type." .
 
 ravel:detectionType a owl:DatatypeProperty ;
     rdfs:label "detectionType" ;
@@ -91,7 +103,7 @@ ravel:exhibits a owl:DatatypeProperty ;
     rdfs:range xsd:string .
 
 ravel:Memory a owl:Class ;
-    rdfs:subClassOf git-lex:Thing ;
+    rdfs:subClassOf subtexture:Thing ;
     rdfs:label "Memory" ;
     rdfs:comment "One line of a soul's OptMem memory: a note (level 0), or the merge of an aligned block of 2^k notes (level k), linked to its two halves." .
 
