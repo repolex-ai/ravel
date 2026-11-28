@@ -799,6 +799,20 @@ fn is_sparql_text(s: &str) -> bool {
 /// soul through gitlexd, parameters bound there, never pasted here; run it
 /// only when its service is ravel.
 fn stored_query(client: &Client, id: &str, qid: &str, params: &[&str], json: bool) -> Result<()> {
+    // Another service's query is refused before its parameters are asked
+    // for: telling someone to give image=<iri> to a query ravel will never
+    // run sends them the wrong way. The list knows each query's service.
+    if let Ok(list) = client.gitlexd().get(&format!("/git-lex/{id}/query")) {
+        let other = list["queries"].as_array().into_iter().flatten().find_map(|q| {
+            (q["id"].as_str() == Some(qid))
+                .then(|| q["service"].as_str().filter(|s| *s != "ravel").map(str::to_string))
+                .flatten()
+        });
+        if let Some(service) = other {
+            eprintln!("This query runs against {service}. Ravel runs only ravel queries.\nRun it with: syrinx query '{qid}'");
+            std::process::exit(2);
+        }
+    }
     let mut p = serde_json::Map::new();
     for kv in params {
         let (k, v) = kv.split_once('=').ok_or_else(|| {
