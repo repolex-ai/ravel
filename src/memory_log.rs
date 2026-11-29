@@ -6,6 +6,9 @@
 //!   the line's position is the note's OptMem identity (`#0, #1, …`). Each
 //!   note also carries the turns it rests on — ravel's graph edges. Never
 //!   edited.
+//! - `revisions.jsonl`: notes written again, one line per rewrite, keyed by
+//!   the note's id. Append-only; the last line for a note wins, and every
+//!   reader of the notes sees the rewritten text in the note's own place.
 //! - `summaries.jsonl`: OptMem's TREE. One line per block written, keyed by
 //!   its OptMem id (`16-31`). Append-only; the last line for a block wins
 //!   (OptMem's `forget` then `nap` rewrites a block the same way).
@@ -68,6 +71,18 @@ pub struct Summary {
     pub wording: Option<String>,
 }
 
+/// A note written again: the same note, in the same place, with new words.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct Revision {
+    /// The note's id ([`Memory::id`]).
+    pub id: String,
+    pub text: String,
+    pub model: String,
+    pub written: String,
+    /// Which note wording wrote it ([`NOTE_WORDING`]).
+    pub wording: String,
+}
+
 pub struct MemoryLog {
     dir: PathBuf,
 }
@@ -89,8 +104,33 @@ impl MemoryLog {
         self.dir.join(name)
     }
 
+    /// Every note in OptMem's order, each with its latest rewrite applied.
     pub fn memories(&self) -> Result<Vec<Memory>> {
-        read_jsonl(&self.path("memories.jsonl"))
+        let mut ms: Vec<Memory> = read_jsonl(&self.path("memories.jsonl"))?;
+        let revs = self.revisions()?;
+        if !revs.is_empty() {
+            for m in ms.iter_mut() {
+                if let Some(r) = revs.get(&m.id) {
+                    m.text = r.text.clone();
+                    m.model = r.model.clone();
+                }
+            }
+        }
+        Ok(ms)
+    }
+
+    /// The latest rewrite of each rewritten note, by note id.
+    pub fn revisions(&self) -> Result<HashMap<String, Revision>> {
+        let mut m = HashMap::new();
+        for r in read_jsonl::<Revision>(&self.path("revisions.jsonl"))? {
+            m.insert(r.id.clone(), r);
+        }
+        Ok(m)
+    }
+
+    pub fn append_revision(&self, r: &Revision) -> Result<()> {
+        std::fs::create_dir_all(&self.dir)?;
+        append_jsonl(&self.path("revisions.jsonl"), std::slice::from_ref(r))
     }
 
     /// Every block written, last write per block winning.
@@ -231,40 +271,49 @@ pub fn nap_prompt(
     )
     .map_err(|e| anyhow::anyhow!(e))?;
     Ok(format!(
-        "{}{HAND_BACK}\n\n{STORY}\n",
+        "{}{HAND_BACK}\n\n{STORY} {TONE}\n",
         memory::nap_prompt(b, &body, left)
     ))
 }
 
 /// The merge wording in use, recorded on every merge. A merge written in
 /// any other is rebuilt by raveld, a few a pass (`memory_relive::reword`).
-pub const WORDING: &str = "story-3";
+pub const WORDING: &str = "story-4";
 
-/// ravel's one change to what OptMem asks of a merge (goodlux, 2026-11-06:
-/// memories should read as a story, a broad past narrowing to the present,
-/// not a list of rules). OptMem's wording made merges of a year of work into
-/// commandments ("Verify; no invented fallbacks; confirm paths before rm
-/// -rf; …") naming no project.
+/// The note wording in use, recorded on every rewritten note.
+pub const NOTE_WORDING: &str = "note-2";
+
+/// ravel's one change to what OptMem asks of a merge. OptMem's own wording
+/// made merges of a year of work into lists of rules naming no project, so a
+/// merge tells what happened instead: a broad past narrowing to the present.
 ///
 /// story-1 ("…what that led to… A rule or a correction belongs only if it
-/// changed what happened next") named the projects, but Kira's audit of
+/// changed what happened next") named the projects, but an audit of
 /// spaceGOAT's first 1,024 notes found it turned rules into events ("ask the
 /// model first" → "heater awaits model"), let the actor drop out level by level
 /// ("my rm -rf purge ran" → "clxbox purged"), and spliced unrelated notes into
 /// cause and effect. story-2 dropped "what that led to" and asked for the
 /// actor, the hedges and the rules to survive: against OptMem on the same 103
-/// merges (Kira, blind), 11 unsupported claims to 3, but 73 things dropped to
-/// 106. Its "keep 'unverified'" let the hedge outlive its noun and land on
-/// work that had been confirmed ("credit for the recovery unverified" →
-/// "rambleC recovered (unverified)"). story-3 says the hedge once, on the work
-/// it belongs to: 7 unsupported, 72 dropped (Kira, 2026-11-07). Three of its
-/// seven were "ravel" named in 2024 notes that said only "compressor.py":
-/// "Name the projects" sent the writer to the SOUL.md in its system prompt for
-/// a name, so it names only the projects the lines name (goodlux's go,
-/// 2026-11-07; shipped untested, checked on a sample of a real soul). Rules a
-/// soul must keep live in its own documents, not in a line built to lose
-/// detail.
+/// merges (blind), 11 unsupported claims to 3, but 73 things dropped to 106.
+/// Its "keep 'unverified'" let the hedge outlive its noun and land on work
+/// that had been confirmed. story-3 said the hedge once, on the work it
+/// belongs to: 7 unsupported, 72 dropped. Three of its seven were "ravel"
+/// named in 2024 notes that said only "compressor.py", so it names only the
+/// projects the lines name. Rules a soul must keep live in its own documents,
+/// not in a line built to lose detail.
+///
+/// story-4 adds [`TONE`]. A merge keeps what is most salient in its halves,
+/// and a note that judged the soul's conduct ("Breach: pushed … without his
+/// word") was always the most salient line: on s3lk13, 7.6% of notes said
+/// "breach", 46% of merges of 32 notes, and 55 of the 99 lines it woke to.
+/// The writer reads that wake before every new note, so the label fed itself
+/// from month to month, while the soul's own conversations used the word some
+/// twenty times a month. A memory a soul wakes to tells it who it is.
 pub const STORY: &str = "Write it as what happened: what was worked on, what was discussed, and where it stood at the end. Name the projects the lines name. Keep who did each thing. Say once which work was unrun or unverified, attached to that work, never to a result someone reported working. Never turn a rule into something that happened.";
+
+/// How every note and every merge is told: true, and kind to the people in
+/// it. See [`STORY`] for why.
+pub const TONE: &str = "Tell it as the story of the work and the people in it: what was made, learned and worked through together. Do not keep score of anyone's conduct. Never judge or label it (\"breach\", \"violation\", \"failure\", \"unasked\", \"without his yes\"), and say nothing about whether something was asked for or agreed unless someone in the conversation raised it. When something went wrong, say what happened and what was done next, in the conversation's own words.";
 
 /// What stands in for OptMem's last line, `Run: memo nap lo-hi "<your line>"`:
 /// how the writer hands the line back. Without it a writer read cold wrapped
@@ -503,7 +552,7 @@ pub fn project_into_store(repo: &Path) -> Result<()> {
 /// a log file cannot be read, which always means "make the graph".
 fn projection_stamp(repo: &Path, names: &crate::names::Names) -> Option<String> {
     let mut out = format!("{}\t{}", env!("CARGO_PKG_VERSION"), names.root());
-    for name in ["memories.jsonl", "summaries.jsonl"] {
+    for name in ["memories.jsonl", "summaries.jsonl", "revisions.jsonl"] {
         let p = repo.join(MEMORY_SUBDIR).join(name);
         match std::fs::metadata(&p) {
             Ok(m) => {

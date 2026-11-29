@@ -6,12 +6,20 @@
 //!   raveld start    the same as restart, kept because fingers remember it
 //!   raveld stop     kill EVERY raveld on this machine and exit
 //!   raveld status   say whether one is running, and what it has been doing
-//!   raveld reword-api <soul folder> [workers] [limit]
+//!   raveld reword-api <soul folder> [workers] [limit] [--within lo-hi] [--log dir]
 //!                   one-off: rewrite that soul's merges left in an older
 //!                   wording, through the Anthropic API on the key in the
 //!                   keychain, `workers` calls at once (default 8). Billed per
 //!                   call; refuses unless `memory.reword` is off, so the
 //!                   daemon is not rewording the same memory at the same time.
+//!   raveld renote-api <soul folder> [workers] [limit] [--within lo-hi] [--log dir]
+//!                   one-off, the same way: write again each note that judges
+//!                   conduct ("breach", "without his OK"), from its own turns.
+//!                   Run reword-api after it, so the merges above are rebuilt.
+//!
+//!   --within lo-hi  only notes and merges in positions lo to hi, inclusive
+//!   --log dir       read and write a copy of the memory in `dir` instead of
+//!                   the soul's own: a sample, read before the real run
 //!
 //! No flags. Everything else is in `~/.config/ravel/config.yml` (port,
 //! interval, souls). A missing file means no souls, and status says so.
@@ -56,6 +64,7 @@ fn main() -> Result<()> {
         }
         ["status"] => status(),
         ["reword-api", path, rest @ ..] => reword_api(path, rest),
+        ["renote-api", path, rest @ ..] => renote_api(path, rest),
         ["--version"] | ["-V"] => {
             println!("raveld {}", env!("CARGO_PKG_VERSION"));
             Ok(())
@@ -242,28 +251,84 @@ fn status() -> Result<()> {
     }
 }
 
-/// `raveld reword-api`: see the header.
-fn reword_api(path: &str, rest: &[&str]) -> Result<()> {
-    use ravel::{daemon::memory::soul_name, memory_log::MemoryLog, memory_relive, writer};
-    let workers: usize = rest.first().map(|s| s.parse()).transpose()?.unwrap_or(8);
-    let limit: usize = rest.get(1).map(|s| s.parse()).transpose()?.unwrap_or(usize::MAX);
+/// The options `reword-api` and `renote-api` share: workers, limit, a range
+/// and another log folder.
+struct ApiRun {
+    repo: std::path::PathBuf,
+    name: String,
+    log: ravel::memory_log::MemoryLog,
+    workers: usize,
+    limit: usize,
+    within: Option<ravel::memory::Block>,
+    llm: ravel::writer::AnthropicApi,
+    cfg: DaemonConfig,
+}
+
+fn api_run(path: &str, rest: &[&str]) -> Result<ApiRun> {
+    use ravel::{daemon::memory::soul_name, memory_log::MemoryLog, writer};
+    let mut pos = Vec::new();
+    let (mut within, mut log_dir) = (None, None);
+    let mut it = rest.iter();
+    while let Some(a) = it.next() {
+        match *a {
+            "--within" => {
+                let v = it.next().ok_or_else(|| anyhow::anyhow!("--within needs lo-hi"))?;
+                let (lo, hi) = v
+                    .split_once('-')
+                    .ok_or_else(|| anyhow::anyhow!("--within is lo-hi, not {v}"))?;
+                within = Some((lo.parse::<usize>()?, hi.parse::<usize>()? + 1));
+            }
+            "--log" => {
+                log_dir = Some(std::path::PathBuf::from(
+                    it.next().ok_or_else(|| anyhow::anyhow!("--log needs a folder"))?,
+                ))
+            }
+            x => pos.push(x),
+        }
+    }
+    let workers: usize = pos.first().map(|s| s.parse()).transpose()?.unwrap_or(8);
+    let limit: usize = pos.get(1).map(|s| s.parse()).transpose()?.unwrap_or(usize::MAX);
     let cfg = DaemonConfig::load()?;
     let m = cfg
         .memory
         .as_ref()
         .ok_or_else(|| anyhow::anyhow!("no memory writer in the config"))?;
-    anyhow::ensure!(
-        m.reword == daemon::config::Reword::Off,
-        "memory.reword is on in {}: set it to off and `raveld restart` first, \
-         so raveld is not rewording this memory at the same time",
-        daemon::config::config_path().display()
-    );
     let repo = std::fs::canonicalize(path)?;
-    let name = soul_name(&repo);
-    let log = MemoryLog::for_soul(&repo);
+    let log = match &log_dir {
+        Some(d) => {
+            let d = std::fs::canonicalize(d)?;
+            anyhow::ensure!(!d.starts_with(&repo), "--log must be outside the soul");
+            MemoryLog::at(d)
+        }
+        None => {
+            anyhow::ensure!(
+                m.reword == daemon::config::Reword::Off,
+                "memory.reword is on in {}: set it to off and `raveld restart` first, \
+                 so raveld is not rewording this memory at the same time",
+                daemon::config::config_path().display()
+            );
+            MemoryLog::for_soul(&repo)
+        }
+    };
     let llm = writer::AnthropicApi::from_keychain(&m.model)?;
-    let left = memory_relive::to_reword(&log)?.len();
-    println!("{name}: {left} merges in an older wording; {workers} at once, model {}", m.model);
+    Ok(ApiRun {
+        name: soul_name(&repo),
+        repo,
+        log,
+        workers,
+        limit,
+        within,
+        llm,
+        cfg,
+    })
+}
+
+/// `raveld reword-api`: see the header.
+fn reword_api(path: &str, rest: &[&str]) -> Result<()> {
+    use ravel::{memory_relive, writer::Llm};
+    let ApiRun { repo, name, log, workers, limit, within, llm, .. } = api_run(path, rest)?;
+    let left = memory_relive::to_reword_within(&log, within)?.len();
+    println!("{name}: {left} merges in an older wording; {workers} at once, model {}", llm.model());
     let t0 = std::time::Instant::now();
     let r = memory_relive::reword_parallel(
         &llm,
@@ -272,6 +337,7 @@ fn reword_api(path: &str, rest: &[&str]) -> Result<()> {
         &log,
         workers,
         limit,
+        within,
         &Default::default(),
         &|r, of| {
             println!(
@@ -287,6 +353,55 @@ fn reword_api(path: &str, rest: &[&str]) -> Result<()> {
         "{name}: rewrote {} merges, {} left; {} tokens in, {} out{}",
         r.merges,
         left - r.merges,
+        r.input_tokens,
+        r.output_tokens,
+        r.stopped.map(|s| format!("; stopped: {s}")).unwrap_or_default()
+    );
+    Ok(())
+}
+
+/// `raveld renote-api`: see the header.
+fn renote_api(path: &str, rest: &[&str]) -> Result<()> {
+    use ravel::{daemon::memory::soul_name, memory_extract::Speakers, memory_relive, peers::PeerIndex, writer::Llm};
+    let ApiRun { repo, name, log, workers, limit, within, llm, cfg } = api_run(path, rest)?;
+    let todo: Vec<usize> = memory_relive::to_renote(&log, within)?.into_iter().take(limit).collect();
+    println!("{name}: {} notes judge conduct; {workers} at once, model {}", todo.len(), llm.model());
+    if todo.is_empty() {
+        return Ok(());
+    }
+    let souls: Vec<(std::path::PathBuf, String)> =
+        cfg.souls.iter().map(|p| (p.clone(), soul_name(p))).collect();
+    let sp = Speakers {
+        agent: name.clone(),
+        peers: souls.iter().map(|s| s.1.clone()).filter(|n| *n != name).collect(),
+        human: cfg.human.clone().unwrap_or_else(|| "human".into()),
+    };
+    let t0 = std::time::Instant::now();
+    let convs = memory_relive::load(&repo, &sp, &PeerIndex::build(&souls))?;
+    println!("  read the conversations in {:.0}s", t0.elapsed().as_secs_f64());
+    let r = memory_relive::renote_parallel(
+        &llm,
+        &repo,
+        &sp,
+        &log,
+        &convs,
+        &todo,
+        workers,
+        &Default::default(),
+        &|r, of| {
+            println!(
+                "  {} of {of} written again, {} tokens in, {} out, {:.0}s",
+                r.notes,
+                r.input_tokens,
+                r.output_tokens,
+                t0.elapsed().as_secs_f64()
+            )
+        },
+    )?;
+    println!(
+        "{name}: wrote {} notes again, {} left as they were; {} tokens in, {} out{}",
+        r.notes,
+        r.dropped,
         r.input_tokens,
         r.output_tokens,
         r.stopped.map(|s| format!("; stopped: {s}")).unwrap_or_default()

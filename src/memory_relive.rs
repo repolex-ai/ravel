@@ -57,8 +57,7 @@ fn note_prompt(
     convs: &[Conversation],
     sp: &Speakers,
 ) -> String {
-    let h = &sp.human;
-    let rules = format!("Turns marked 'you' are yours. Turns marked '{h}' are {h}'s, your human's, except text marked as a message from another agent or as pasted, which is someone else's words. Turns marked with another agent's name are that agent's. You see what was said, and each tool call as one line in brackets with how it came out (`[ran: … → …]`); at the time, you saw the whole output too. A bracketed line in a turn of yours is you doing that yourself: a check you ran is your own check, not someone's report of one. The numbers in brackets are only for citing turns: a memory must make sense on its own later, so never put a turn number in one.");
+    let rules = turn_rules(sp);
     let mut s = match wake {
         Some(w) => format!(
             "You are reliving your own past in order, as if it were happening now. You have just woken. Your memory, as `memo wake` prints it:\n\n{}\nYou are awake.\n\nWhat happens next. {rules}\n\n",
@@ -66,12 +65,27 @@ fn note_prompt(
         ),
         None => "What happens next.\n\n".to_string(),
     };
+    s += &render_turns(stretch, convs, sp);
+    s += "Register the memories this stretch gives you, in order, if any. For each, give the numbers of the turns it rests on. ";
+    s += memory_log::TONE;
+    s
+}
+
+/// Who each turn's speaker is, and what the brackets mean.
+fn turn_rules(sp: &Speakers) -> String {
+    let h = &sp.human;
+    format!("Turns marked 'you' are yours. Turns marked '{h}' are {h}'s, your human's, except text marked as a message from another agent or as pasted, which is someone else's words. Turns marked with another agent's name are that agent's. You see what was said, and each tool call as one line in brackets with how it came out (`[ran: … → …]`); at the time, you saw the whole output too. A bracketed line in a turn of yours is you doing that yourself: a check you ran is your own check, not someone's report of one. The numbers in brackets are only for citing turns: a memory must make sense on its own later, so never put a turn number in one.")
+}
+
+/// A stretch's turns as the writer reads them, numbered from 1.
+fn render_turns(stretch: &[StreamTurn], convs: &[Conversation], sp: &Speakers) -> String {
+    let mut s = String::new();
     for (i, st) in stretch.iter().enumerate() {
         let t = &st.turn;
         let user = t.role == "user";
         // Who speaks: the soul, the human by name, or — for a message the
-        // sender's own transcript shows it sent — that peer (Kira's review,
-        // 2026-10-13: a peer's message must not open with the human's name).
+        // sender's own transcript shows it sent — that peer. A peer's
+        // message must not open with the human's name.
         let (who, text) = match (user, &t.peer) {
             (false, _) => ("you".to_string(), relabel_channels(&t.text)),
             (true, Some(Sent::Whole(p))) => (
@@ -95,8 +109,143 @@ fn note_prompt(
             where_label(&convs[st.conv]),
         );
     }
-    s += "Register the memories this stretch gives you, in order, if any. For each, give the numbers of the turns it rests on.";
     s
+}
+
+/// A note that judges someone's conduct instead of saying what happened:
+/// the lines [`memory_log::TONE`] now keeps out, and `renote` writes again.
+pub fn judges(text: &str) -> bool {
+    let t = text.to_lowercase();
+    ["breach", "violat", "without asking", "unauthori", "overstep"]
+        .iter()
+        .any(|w| t.contains(w))
+        || ["his", "rob's", "goodlux's", "the human's", "her", "their"]
+            .iter()
+            .any(|who| {
+                ["ok", "okay", "word", "go", "yes", "approval", "permission"]
+                    .iter()
+                    .any(|what| t.contains(&format!("without {who} {what}")))
+            })
+}
+
+/// The notes to write again: each that judges conduct and has not been
+/// rewritten in the current note wording, by position, oldest first. With
+/// `within`, only notes in that range of positions.
+pub fn to_renote(log: &MemoryLog, within: Option<memory::Block>) -> Result<Vec<usize>> {
+    let revs = log.revisions()?;
+    Ok(log
+        .memories()?
+        .iter()
+        .enumerate()
+        .filter(|(i, _)| within.is_none_or(|(lo, hi)| *i >= lo && *i < hi))
+        .filter(|(_, m)| revs.get(&m.id).is_none_or(|r| r.wording != memory_log::NOTE_WORDING))
+        .filter(|(_, m)| judges(&m.text))
+        .map(|(i, _)| i)
+        .collect())
+}
+
+/// The ask that writes one note again, from the turns it rests on.
+fn renote_prompt(old: &str, turns: &[StreamTurn], convs: &[Conversation], sp: &Speakers) -> String {
+    format!(
+        "Here are turns from your past. {}\n\n{}From these turns you once noted:\n{old}\n\nWrite that memory again, as one line of at most {ENTRY_CHARS} bytes. Keep every fact, name, number and date in it that the turns support, and keep who did each thing. {}",
+        turn_rules(sp),
+        render_turns(turns, convs, sp),
+        memory_log::TONE
+    )
+}
+
+/// Write the notes `todo` names again, each from its own turns, up to
+/// `workers` at once, for a one-shot writer that may be called from several
+/// threads ([`crate::writer::AnthropicApi`]). Each new line is appended to
+/// the log's revisions and wins over the old; the note keeps its place, its
+/// id and its turns. A note whose turns are no longer in the mirror is left
+/// as it is and counted in `dropped`. Merges are not touched: a merge above a
+/// rewritten note is rebuilt by [`reword_parallel`].
+#[allow(clippy::too_many_arguments)]
+pub fn renote_parallel(
+    llm: &dyn Llm,
+    repo: &Path,
+    sp: &Speakers,
+    log: &MemoryLog,
+    convs: &[Conversation],
+    todo: &[usize],
+    workers: usize,
+    stop: &std::sync::atomic::AtomicBool,
+    progress: &(dyn Fn(&ReliveReport, usize) + Sync),
+) -> Result<ReliveReport> {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    let sys = soul_system(repo, &sp.agent);
+    let memories = log.memories()?;
+    let all = stream(convs);
+    let by_id: std::collections::HashMap<&str, &StreamTurn> =
+        all.iter().map(|st| (st.turn.id.as_str(), st)).collect();
+    let r = std::sync::Mutex::new(ReliveReport::default());
+    let next = AtomicUsize::new(0);
+    let failed = std::sync::Mutex::new(None::<String>);
+    std::thread::scope(|s| {
+        for _ in 0..workers.max(1).min(todo.len().max(1)) {
+            s.spawn(|| loop {
+                let k = next.fetch_add(1, Ordering::Relaxed);
+                if k >= todo.len() || stop.load(Ordering::Relaxed) || failed.lock().unwrap().is_some() {
+                    break;
+                }
+                let m = &memories[todo[k]];
+                let mut turns: Vec<StreamTurn> = m
+                    .turns
+                    .iter()
+                    .filter_map(|id| by_id.get(id.as_str()).map(|st| (*st).clone()))
+                    .collect();
+                if turns.is_empty() {
+                    r.lock().unwrap().dropped += 1;
+                    continue;
+                }
+                turns.sort_by(|a, b| a.turn.ts.cmp(&b.turn.ts));
+                for t in turns.iter_mut() {
+                    t.turn.text = clip(t.turn.text.trim());
+                }
+                let prompt = renote_prompt(&m.text, &turns, convs, sp);
+                let mut rr = ReliveReport::default();
+                let out = (|| -> Result<Option<String>> {
+                    let (v, i, o) = call(llm, &sys, &prompt, &summary_schema())?;
+                    log.append_usage(&sp.agent, i, o)?;
+                    rr.input_tokens += i;
+                    rr.output_tokens += o;
+                    let first = v["text"].as_str().unwrap_or("").to_string();
+                    ask_line(llm, &sys, first, None, log, &mut rr, &sp.agent)
+                })();
+                let mut g = r.lock().unwrap();
+                g.input_tokens += rr.input_tokens;
+                g.output_tokens += rr.output_tokens;
+                g.reasked += rr.reasked;
+                match out {
+                    Ok(Some(text)) => {
+                        let rev = memory_log::Revision {
+                            id: m.id.clone(),
+                            text,
+                            model: llm.model().to_string(),
+                            written: chrono::Utc::now().to_rfc3339(),
+                            wording: memory_log::NOTE_WORDING.to_string(),
+                        };
+                        if let Err(e) = log.append_revision(&rev) {
+                            *failed.lock().unwrap() = Some(format!("{e:#}"));
+                        }
+                        g.notes += 1;
+                        if g.notes % 50 == 0 {
+                            progress(&g, todo.len());
+                        }
+                    }
+                    Ok(None) => g.dropped += 1,
+                    Err(e) => *failed.lock().unwrap() = Some(format!("note #{}: {e:#}", todo[k])),
+                }
+            });
+        }
+    });
+    let mut r = r.into_inner().unwrap();
+    r.stopped = failed.into_inner().unwrap();
+    if next.load(Ordering::Relaxed) < todo.len() && r.stopped.is_none() {
+        r.yielded = true;
+    }
+    Ok(r)
 }
 
 fn local_time(ts: &str) -> String {
@@ -340,6 +489,14 @@ fn ask_line(
         {
             Ok(ok) => return Ok(Some(ok)),
             Err(why) if n + 1 < ASKS => {
+                // A one-shot writer can send the refused line back word for
+                // word every time (Haiku 5.5, twelve times on one merge): it
+                // is told so, and asked for a different line.
+                let why = if refused.iter().any(|r| r.ends_with(&format!(" — {line}"))) {
+                    format!("{why} You sent the same line back unchanged. Write a different, shorter line, well under the limit.")
+                } else {
+                    why
+                };
                 refused.push(format!("{why} — {line}"));
                 // A session refused three times in a row can dig in: on
                 // spaceGOAT one answered "5 lines" with 7, then 9, up to 27.
@@ -608,13 +765,21 @@ pub fn to_repair(log: &MemoryLog) -> Result<Vec<memory::Block>> {
 /// the order they must be rebuilt: smallest first, so every merge is rebuilt
 /// from halves already in the current wording.
 pub fn to_reword(log: &MemoryLog) -> Result<Vec<memory::Block>> {
+    to_reword_within(log, None)
+}
+
+/// [`to_reword`], only the merges inside `within` (positions `lo..hi`).
+pub fn to_reword_within(log: &MemoryLog, within: Option<memory::Block>) -> Result<Vec<memory::Block>> {
     let sums = log.summaries()?;
     let old: Vec<memory::Block> = sums
         .iter()
         .filter(|(_, s)| s.wording.as_deref() != Some(memory_log::WORDING))
         .filter_map(|(id, _)| memory::parse_block(id))
         .collect();
-    Ok(with_ancestors(&sums, old.into_iter()))
+    Ok(with_ancestors(&sums, old.into_iter())
+        .into_iter()
+        .filter(|b| within.is_none_or(|(lo, hi)| b.0 >= lo && b.1 <= hi))
+        .collect())
 }
 
 fn soul_system(repo: &Path, soul: &str) -> String {
@@ -698,6 +863,7 @@ pub fn reword(
 /// at once ([`crate::writer::AnthropicApi`]); a session writer would mix its
 /// sessions. At most `limit` merges. A failure stops the run after the level
 /// it happened in, keeping that level's good lines.
+#[allow(clippy::too_many_arguments)]
 pub fn reword_parallel(
     llm: &dyn Llm,
     repo: &Path,
@@ -705,11 +871,12 @@ pub fn reword_parallel(
     log: &MemoryLog,
     workers: usize,
     limit: usize,
+    within: Option<memory::Block>,
     stop: &std::sync::atomic::AtomicBool,
     progress: &dyn Fn(&ReliveReport, usize),
 ) -> Result<ReliveReport> {
     use std::sync::atomic::{AtomicUsize, Ordering};
-    let todo: Vec<memory::Block> = to_reword(log)?.into_iter().take(limit).collect();
+    let todo: Vec<memory::Block> = to_reword_within(log, within)?.into_iter().take(limit).collect();
     let sys = soul_system(repo, soul);
     let memories = log.memories()?;
     let mut sums = log.summaries()?;
@@ -1719,7 +1886,7 @@ mod tests {
         assert_eq!(sums["0-3"].text, "S0-3", "rebuilt, and the newer line wins");
         assert!(memory_log::nap_prompt(&notes, &sums, (0, 4), 0)
             .unwrap()
-            .ends_with(&format!("{}\n", memory_log::STORY)));
+            .ends_with(&format!("{} {}\n", memory_log::STORY, memory_log::TONE)));
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -1757,5 +1924,50 @@ mod tests {
             Some("826-827")
         )
         .is_ok());
+    }
+}
+
+#[cfg(test)]
+mod renote_tests {
+    use super::*;
+
+    #[test]
+    fn a_note_that_judges_conduct_is_found_and_one_that_tells_what_happened_is_not() {
+        assert!(judges("06-15 Breach: pushed kit c88f7a6 without Rob's word."));
+        assert!(judges("Relaunched the observer without asking Rob."));
+        assert!(judges("Committed cff5319 without his OK."));
+        assert!(!judges("Pushed kit c88f7a6 after Rob said yes; the observer was relaunched."));
+        assert!(!judges("Asked Rob before pushing; he agreed."));
+    }
+
+    #[test]
+    fn a_rewritten_note_keeps_its_place_and_wins_over_the_old_words() {
+        let dir = std::env::temp_dir().join(format!("ravel-renote-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let log = MemoryLog::at(dir.clone());
+        let m = |id: &str, text: &str| Memory {
+            id: id.into(),
+            ts: "2026-11-01T00:00:00Z".into(),
+            text: text.into(),
+            turns: vec![format!("t-{id}")],
+            model: "m".into(),
+        };
+        log.append_chunk(&[m("a", "Breach: pushed without asking."), m("b", "Built the reader.")], &[])
+            .unwrap();
+        assert_eq!(to_renote(&log, None).unwrap(), vec![0]);
+        log.append_revision(&memory_log::Revision {
+            id: "a".into(),
+            text: "Pushed the kit; Rob agreed to pushes afterwards.".into(),
+            model: "w".into(),
+            written: "now".into(),
+            wording: memory_log::NOTE_WORDING.into(),
+        })
+        .unwrap();
+        let ms = log.memories().unwrap();
+        assert_eq!(ms[0].text, "Pushed the kit; Rob agreed to pushes afterwards.");
+        assert_eq!(ms[0].turns, vec!["t-a".to_string()]);
+        assert_eq!(ms[1].text, "Built the reader.");
+        assert!(to_renote(&log, None).unwrap().is_empty());
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 }

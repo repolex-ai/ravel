@@ -206,7 +206,7 @@ fn main() -> Result<()> {
             let (soul, rest) = match rest {
                 [s, more @ ..]
                     if !s.contains('=')
-                        && more.first().map_or(true, |m| !m.contains('='))
+                        && more.first().is_none_or(|m| !m.contains('='))
                         && names_soul(&client, s) =>
                 {
                     (Some(*s), more)
