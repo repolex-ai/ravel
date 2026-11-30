@@ -116,16 +116,21 @@ fn render_turns(stretch: &[StreamTurn], convs: &[Conversation], sp: &Speakers) -
 /// the lines [`memory_log::TONE`] now keeps out, and `renote` writes again.
 pub fn judges(text: &str) -> bool {
     let t = text.to_lowercase();
-    ["breach", "violat", "without asking", "unauthori", "overstep"]
+    if ["breach", "violat", "without asking", "unauthori", "overstep"]
         .iter()
         .any(|w| t.contains(w))
-        || ["his", "rob's", "goodlux's", "the human's", "her", "their"]
-            .iter()
-            .any(|who| {
-                ["ok", "okay", "word", "go", "yes", "approval", "permission"]
-                    .iter()
-                    .any(|what| t.contains(&format!("without {who} {what}")))
-            })
+    {
+        return true;
+    }
+    // "without his OK", "without <anyone>'s word": the word after "without"
+    // is a pronoun or a possessive, then what was not given.
+    let words: Vec<&str> = t.split_whitespace().filter(|w| *w != "the").collect();
+    words.windows(3).any(|w| {
+        w[0] == "without"
+            && (["his", "her", "their"].contains(&w[1]) || w[1].ends_with("'s"))
+            && ["ok", "okay", "word", "go", "yes", "approval", "permission"]
+                .contains(&w[2].trim_matches(|c: char| !c.is_alphanumeric()))
+    })
 }
 
 /// The notes to write again: each that judges conduct and has not been
@@ -1961,11 +1966,12 @@ mod renote_tests {
 
     #[test]
     fn a_note_that_judges_conduct_is_found_and_one_that_tells_what_happened_is_not() {
-        assert!(judges("06-15 Breach: pushed kit c88f7a6 without Rob's word."));
-        assert!(judges("Relaunched the observer without asking Rob."));
+        assert!(judges("06-15 Breach: pushed kit c88f7a6 without goodlux's word."));
+        assert!(judges("Relaunched the observer without asking goodlux."));
         assert!(judges("Committed cff5319 without his OK."));
-        assert!(!judges("Pushed kit c88f7a6 after Rob said yes; the observer was relaunched."));
-        assert!(!judges("Asked Rob before pushing; he agreed."));
+        assert!(judges("Fired the set without the human's yes."));
+        assert!(!judges("Pushed kit c88f7a6 after goodlux said yes; the observer was relaunched."));
+        assert!(!judges("Asked goodlux before pushing; he agreed."));
     }
 
     #[test]
@@ -1985,14 +1991,14 @@ mod renote_tests {
         assert_eq!(to_renote(&log, None).unwrap(), vec![0]);
         log.append_revision(&memory_log::Revision {
             id: "a".into(),
-            text: "Pushed the kit; Rob agreed to pushes afterwards.".into(),
+            text: "Pushed the kit; goodlux agreed to pushes afterwards.".into(),
             model: "w".into(),
             written: "now".into(),
             wording: memory_log::NOTE_WORDING.into(),
         })
         .unwrap();
         let ms = log.memories().unwrap();
-        assert_eq!(ms[0].text, "Pushed the kit; Rob agreed to pushes afterwards.");
+        assert_eq!(ms[0].text, "Pushed the kit; goodlux agreed to pushes afterwards.");
         assert_eq!(ms[0].turns, vec!["t-a".to_string()]);
         assert_eq!(ms[1].text, "Built the reader.");
         assert!(to_renote(&log, None).unwrap().is_empty());
