@@ -17,6 +17,10 @@
 //!                   conduct ("breach", "without his OK"), from its own turns.
 //!                   Run reword-api after it, so the merges above are rebuilt.
 //!
+//!   --subscription  write through Claude Code on the subscription instead,
+//!                   nothing billed per call
+//!   --touched       reword-api only: just the merges that hold a note
+//!                   renote-api wrote again
 //!   --within lo-hi  only notes and merges in positions lo to hi, inclusive
 //!   --log dir       read and write a copy of the memory in `dir` instead of
 //!                   the soul's own: a sample, read before the real run
@@ -260,14 +264,15 @@ struct ApiRun {
     workers: usize,
     limit: usize,
     within: Option<ravel::memory::Block>,
-    llm: ravel::writer::AnthropicApi,
+    touched: bool,
+    llm: Box<dyn ravel::writer::Llm>,
     cfg: DaemonConfig,
 }
 
 fn api_run(path: &str, rest: &[&str]) -> Result<ApiRun> {
     use ravel::{daemon::memory::soul_name, memory_log::MemoryLog, writer};
     let mut pos = Vec::new();
-    let (mut within, mut log_dir) = (None, None);
+    let (mut within, mut log_dir, mut sub, mut touched) = (None, None, false, false);
     let mut it = rest.iter();
     while let Some(a) = it.next() {
         match *a {
@@ -283,6 +288,8 @@ fn api_run(path: &str, rest: &[&str]) -> Result<ApiRun> {
                     it.next().ok_or_else(|| anyhow::anyhow!("--log needs a folder"))?,
                 ))
             }
+            "--subscription" => sub = true,
+            "--touched" => touched = true,
             x => pos.push(x),
         }
     }
@@ -310,7 +317,11 @@ fn api_run(path: &str, rest: &[&str]) -> Result<ApiRun> {
             MemoryLog::for_soul(&repo)
         }
     };
-    let llm = writer::AnthropicApi::from_keychain(&m.model)?;
+    let llm: Box<dyn writer::Llm> = if sub {
+        Box::new(writer::ClaudeCode::new(&m.model)?)
+    } else {
+        Box::new(writer::AnthropicApi::from_keychain(&m.model)?)
+    };
     Ok(ApiRun {
         name: soul_name(&repo),
         repo,
@@ -318,6 +329,7 @@ fn api_run(path: &str, rest: &[&str]) -> Result<ApiRun> {
         workers,
         limit,
         within,
+        touched,
         llm,
         cfg,
     })
@@ -326,18 +338,20 @@ fn api_run(path: &str, rest: &[&str]) -> Result<ApiRun> {
 /// `raveld reword-api`: see the header.
 fn reword_api(path: &str, rest: &[&str]) -> Result<()> {
     use ravel::{memory_relive, writer::Llm};
-    let ApiRun { repo, name, log, workers, limit, within, llm, .. } = api_run(path, rest)?;
-    let left = memory_relive::to_reword_within(&log, within)?.len();
+    let ApiRun { repo, name, log, workers, limit, within, touched, llm, .. } = api_run(path, rest)?;
+    let llm = llm.as_ref();
+    let left = memory_relive::to_reword_where(&log, within, touched)?.len();
     println!("{name}: {left} merges in an older wording; {workers} at once, model {}", llm.model());
     let t0 = std::time::Instant::now();
     let r = memory_relive::reword_parallel(
-        &llm,
+        llm,
         &repo,
         &name,
         &log,
         workers,
         limit,
         within,
+        touched,
         &Default::default(),
         &|r, of| {
             println!(
@@ -363,7 +377,8 @@ fn reword_api(path: &str, rest: &[&str]) -> Result<()> {
 /// `raveld renote-api`: see the header.
 fn renote_api(path: &str, rest: &[&str]) -> Result<()> {
     use ravel::{daemon::memory::soul_name, memory_extract::Speakers, memory_relive, peers::PeerIndex, writer::Llm};
-    let ApiRun { repo, name, log, workers, limit, within, llm, cfg } = api_run(path, rest)?;
+    let ApiRun { repo, name, log, workers, limit, within, llm, cfg, .. } = api_run(path, rest)?;
+    let llm = llm.as_ref();
     let todo: Vec<usize> = memory_relive::to_renote(&log, within)?.into_iter().take(limit).collect();
     println!("{name}: {} notes judge conduct; {workers} at once, model {}", todo.len(), llm.model());
     if todo.is_empty() {
@@ -380,7 +395,7 @@ fn renote_api(path: &str, rest: &[&str]) -> Result<()> {
     let convs = memory_relive::load(&repo, &sp, &PeerIndex::build(&souls))?;
     println!("  read the conversations in {:.0}s", t0.elapsed().as_secs_f64());
     let r = memory_relive::renote_parallel(
-        &llm,
+        llm,
         &repo,
         &sp,
         &log,

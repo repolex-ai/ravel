@@ -770,6 +770,31 @@ pub fn to_reword(log: &MemoryLog) -> Result<Vec<memory::Block>> {
 
 /// [`to_reword`], only the merges inside `within` (positions `lo..hi`).
 pub fn to_reword_within(log: &MemoryLog, within: Option<memory::Block>) -> Result<Vec<memory::Block>> {
+    to_reword_where(log, within, false)
+}
+
+/// [`to_reword_within`]; with `touched`, only the merges that hold a note
+/// written again in the current note wording, so those come first.
+pub fn to_reword_where(
+    log: &MemoryLog,
+    within: Option<memory::Block>,
+    touched: bool,
+) -> Result<Vec<memory::Block>> {
+    let revised: Vec<usize> = if touched {
+        let revs = log.revisions()?;
+        log.memories()?
+            .iter()
+            .enumerate()
+            .filter(|(_, m)| revs.get(&m.id).is_some_and(|r| r.wording == memory_log::NOTE_WORDING))
+            .map(|(i, _)| i)
+            .collect()
+    } else {
+        Vec::new()
+    };
+    let holds = |b: &memory::Block| {
+        let k = revised.partition_point(|&i| i < b.0);
+        k < revised.len() && revised[k] < b.1
+    };
     let sums = log.summaries()?;
     let old: Vec<memory::Block> = sums
         .iter()
@@ -779,6 +804,7 @@ pub fn to_reword_within(log: &MemoryLog, within: Option<memory::Block>) -> Resul
     Ok(with_ancestors(&sums, old.into_iter())
         .into_iter()
         .filter(|b| within.is_none_or(|(lo, hi)| b.0 >= lo && b.1 <= hi))
+        .filter(|b| !touched || holds(b))
         .collect())
 }
 
@@ -872,11 +898,13 @@ pub fn reword_parallel(
     workers: usize,
     limit: usize,
     within: Option<memory::Block>,
+    touched: bool,
     stop: &std::sync::atomic::AtomicBool,
     progress: &dyn Fn(&ReliveReport, usize),
 ) -> Result<ReliveReport> {
     use std::sync::atomic::{AtomicUsize, Ordering};
-    let todo: Vec<memory::Block> = to_reword_within(log, within)?.into_iter().take(limit).collect();
+    let todo: Vec<memory::Block> =
+        to_reword_where(log, within, touched)?.into_iter().take(limit).collect();
     let sys = soul_system(repo, soul);
     let memories = log.memories()?;
     let mut sums = log.summaries()?;
