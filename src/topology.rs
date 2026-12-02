@@ -272,6 +272,8 @@ pub struct TurnText {
     pub role: String,
     pub author: String,
     pub text: String,
+    /// When the turn was written, where the source records it.
+    pub timestamp: Option<String>,
 }
 
 /// One place in a turn's text where a thing is named.
@@ -985,6 +987,7 @@ pub fn turns_from_json(input: &str) -> Result<Vec<TurnText>> {
             role: field(v, "role"),
             author: field(v, "author"),
             text: field(v, "text"),
+            timestamp: v.get("timestamp").and_then(Value::as_str).map(str::to_string),
         })
         .collect())
 }
@@ -1033,6 +1036,7 @@ mod tests {
             role: "user".into(),
             author: "someone".into(),
             text: text.into(),
+            timestamp: None,
         };
         let turns = vec![
             turn("t1", "The `event-router` does not use `audit-ledger`."),

@@ -32,6 +32,7 @@ pub mod reader;
 pub mod soul;
 pub mod sync;
 pub mod topology;
+pub mod topology_store;
 pub mod writer;
 
 /// A generic transcript event — the engine's unit. Dialect-agnostic.
