@@ -318,10 +318,33 @@ fn conversation_turns(store: &Store, names: &Names, conversation_id: &str) -> Re
     Ok(turns.into_iter().map(|(_, t)| t).collect())
 }
 
+/// What finds the mentions and relations in a turn.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum MentionFinder {
+    /// Fixed patterns. Needs no model.
+    Pattern,
+    /// GLiNER2, served by Iris at this address.
+    Gliner(String),
+}
+
+impl MentionFinder {
+    /// The name stored with the findings.
+    pub fn name(&self) -> &'static str {
+        match self {
+            MentionFinder::Pattern => "pattern",
+            MentionFinder::Gliner(_) => "gliner",
+        }
+    }
+}
+
 /// Measure one stored conversation of the soul at `repo` and store the
 /// findings, replacing any stored before. `conversation` is its id, its
 /// graph's address, or `latest`. Returns what was found, for showing.
-pub fn measure_conversation(repo: &std::path::Path, conversation: &str) -> Result<serde_json::Value> {
+pub fn measure_conversation(
+    repo: &std::path::Path,
+    conversation: &str,
+    finder: &MentionFinder,
+) -> Result<serde_json::Value> {
     use crate::topology::{
         extract_pattern, filter_and_classify, permutation_gate, run_trajectory, summarize_by_author, Speaker,
     };
@@ -340,9 +363,12 @@ pub fn measure_conversation(repo: &std::path::Path, conversation: &str) -> Resul
     }
     let count = |who: Speaker| turns.iter().filter(|t| t.speaker == who).count();
     let started = std::time::Instant::now();
-    let found: Vec<_> = turns.iter().map(|t| extract_pattern(&t.text)).collect();
+    let found: Vec<_> = match finder {
+        MentionFinder::Pattern => turns.iter().map(|t| extract_pattern(&t.text)).collect(),
+        MentionFinder::Gliner(url) => crate::topology::extract_with_model(url, &turns)?,
+    };
     let trajectory = run_trajectory(&turns, &found, true);
-    let statements = store_topology(&store, &names, &id, &turns, &trajectory, "pattern")?;
+    let statements = store_topology(&store, &names, &id, &turns, &trajectory, finder.name())?;
     let by_author: serde_json::Map<String, serde_json::Value> = summarize_by_author(&trajectory)
         .into_iter()
         .map(|(author, s)| {
@@ -358,7 +384,7 @@ pub fn measure_conversation(repo: &std::path::Path, conversation: &str) -> Resul
     Ok(serde_json::json!({
         "conversation": id,
         "graph": reader_graph_iri(&names, &id),
-        "backend": "pattern",
+        "backend": finder.name(),
         "version": READER_VERSION,
         "stored_turns": stored.len(),
         "turns": turns.len(),

@@ -652,6 +652,65 @@ pub fn extract_from_model(text: &str, result: &Value) -> Result<Extracted> {
     Ok(Extracted { mentions, assertions, retractions, open_nodes })
 }
 
+/// Where Iris answers entity and relation extraction when nothing else is
+/// configured.
+pub const DEFAULT_IRIS_URL: &str = "http://127.0.0.1:1215/gliner2-extract";
+/// The model's confidence below which a span is not reported.
+const MODEL_THRESHOLD: f64 = 0.48;
+/// Turns sent to the model in one request.
+const MODEL_BATCH: usize = 16;
+
+/// Find mentions and relations with GLiNER2, served by Iris at `url`. The
+/// model is sent the masked text of each turn, in batches, and is asked to
+/// read a long turn in overlapping windows so nothing past its input limit
+/// is lost.
+pub fn extract_with_model(url: &str, turns: &[TurnText]) -> Result<Vec<Extracted>> {
+    // Written out by hand: the model's answer depends on the order the
+    // types are named in, and a JSON object built in memory would sort them.
+    let quoted = |text: &str| Value::from(text).to_string();
+    let entities: Vec<String> =
+        ENTITY_TYPES.iter().map(|(name, meaning)| format!("{}:{}", quoted(name), quoted(meaning))).collect();
+    let relations: Vec<String> = RELATION_NAMES
+        .iter()
+        .map(|name| format!("{{{}:{{\"head\":\"\",\"tail\":\"\"}}}}", quoted(name)))
+        .collect();
+    let schemas = format!("{{\"entities\":{{{}}},\"relations\":[{}]}}", entities.join(","), relations.join(","));
+    let client = reqwest::blocking::Client::builder()
+        .timeout(std::time::Duration::from_secs(300))
+        .build()?;
+    let mut out = Vec::with_capacity(turns.len());
+    for batch in turns.chunks(MODEL_BATCH) {
+        let texts: Vec<String> = batch.iter().map(|t| mask_preserving_offsets(&t.text)).collect();
+        let response = client
+            .post(url)
+            .header("content-type", "application/json")
+            .body(format!(
+                "{{\"texts\":{},\"schemas\":{schemas},\"threshold\":{MODEL_THRESHOLD},\
+                 \"include_spans\":true,\"include_confidence\":true,\"chunk_size\":384,\"chunk_overlap\":64}}",
+                serde_json::to_string(&texts)?
+            ))
+            .send()
+            .map_err(|e| anyhow!("Iris did not answer at {url}: {e}"))?;
+        let status = response.status();
+        let body: Value = response.json().map_err(|e| anyhow!("Iris at {url} answered {status} with no JSON: {e}"))?;
+        if !status.is_success() {
+            bail!("Iris at {url} answered {status}: {body}");
+        }
+        let results = body
+            .get("results")
+            .and_then(Value::as_array)
+            .filter(|r| r.len() == batch.len())
+            .ok_or_else(|| anyhow!("Iris at {url} did not return one result per text"))?;
+        for (turn, result) in batch.iter().zip(results) {
+            out.push(
+                extract_from_model(&turn.text, result)
+                    .map_err(|e| anyhow!("turn {}: {e}", turn.event_id))?,
+            );
+        }
+    }
+    Ok(out)
+}
+
 /// The earlier claim a retraction withdraws, named by the fields its id is
 /// made from.
 #[derive(Debug, Clone, PartialEq)]

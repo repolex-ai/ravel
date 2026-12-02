@@ -42,10 +42,12 @@ USAGE:
       Bring in a claude.ai data export. Safe to repeat; a newer export adds
       to what is there.
 
-  ravel topology [<soul>] <conversation-id | latest>
+  ravel topology [<soul>] <conversation-id | latest> [--gliner]
       Measure how one conversation's graph of ideas changed turn by turn,
       and store the findings beside the transcript (the spectral-spo
-      extractor). Run it again after the conversation grows. The findings
+      extractor). Run it again after the conversation grows. Mentions are
+      found by fixed patterns; --gliner asks the GLiNER2 model that Iris
+      serves instead, and needs Iris running. The findings
       are read back at /ravel/<squad>/<username>/topology/<conversation-id>/
       turns, mentions, relations or status.
 
@@ -181,8 +183,10 @@ fn main() -> Result<()> {
         ["sync"] => sync(&client, &resolve(&client, None)?, None),
         ["sync", s] => sync(&client, &resolve(&client, Some(s))?, None),
         ["sync", s, dir] => sync(&client, &resolve(&client, Some(s))?, Some(dir)),
-        ["topology", conv] => topology(&client, &resolve(&client, None)?, conv),
-        ["topology", s, conv] => topology(&client, &resolve(&client, Some(s))?, conv),
+        ["topology", conv] => topology(&client, &resolve(&client, None)?, conv, "pattern"),
+        ["topology", conv, "--gliner"] => topology(&client, &resolve(&client, None)?, conv, "gliner"),
+        ["topology", s, conv] => topology(&client, &resolve(&client, Some(s))?, conv, "pattern"),
+        ["topology", s, conv, "--gliner"] => topology(&client, &resolve(&client, Some(s))?, conv, "gliner"),
         ["import", dir] => import(&client, &resolve(&client, None)?, dir),
         ["import", s, dir] => import(&client, &resolve(&client, Some(s))?, dir),
         ["biography"] => biography(&client, &resolve(&client, None)?),
@@ -632,10 +636,10 @@ fn regex_escape(s: &str) -> String {
         .collect()
 }
 
-fn topology(client: &Client, id: &str, conversation: &str) -> Result<()> {
+fn topology(client: &Client, id: &str, conversation: &str, backend: &str) -> Result<()> {
     let v = client.post(
         &format!("/ravel/{id}/topology"),
-        Some(serde_json::json!({ "conversation": conversation })),
+        Some(serde_json::json!({ "conversation": conversation, "backend": backend })),
     )?;
     println!(
         "[ravel topology] {id} {}: {} of {} stored turns are authored dialogue ({} assistant, {} human, {} peer)",

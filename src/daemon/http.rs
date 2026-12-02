@@ -227,6 +227,11 @@ async fn sync_one(
 #[derive(serde::Deserialize)]
 struct TopologyBody {
     conversation: String,
+    /// `pattern` (the default) or `gliner`.
+    backend: Option<String>,
+    /// Where Iris answers, when the backend is `gliner` and it is not the
+    /// usual place.
+    iris_url: Option<String>,
 }
 
 /// `ravel topology`: measure one conversation and store what was found.
@@ -236,7 +241,15 @@ async fn topology_measure(
     Json(b): Json<TopologyBody>,
 ) -> Result<Json<Value>, ApiError> {
     let soul = d.soul_named(&org, &store).map_err(not_found)?.clone();
-    Ok(Json(d.topology(&soul.id, b.conversation).await.map_err(bad)?))
+    use crate::topology_store::MentionFinder;
+    let finder = match b.backend.as_deref() {
+        None | Some("pattern") => MentionFinder::Pattern,
+        Some("gliner") => {
+            MentionFinder::Gliner(b.iris_url.unwrap_or_else(|| crate::topology::DEFAULT_IRIS_URL.to_string()))
+        }
+        Some(other) => return Err(bad(format!("no mention finder {other:?}; there are pattern and gliner"))),
+    };
+    Ok(Json(d.topology(&soul.id, b.conversation, finder).await.map_err(bad)?))
 }
 
 /// One of the four views of a conversation's stored findings (`turns`,

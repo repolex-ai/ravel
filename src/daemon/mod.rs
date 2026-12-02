@@ -249,12 +249,17 @@ impl Daemon {
 
     /// Measure one conversation's graph topology and store the findings.
     /// Serialized with the passes: it writes the soul's store.
-    pub async fn topology(self: &Arc<Self>, id: &str, conversation: String) -> Result<serde_json::Value> {
+    pub async fn topology(
+        self: &Arc<Self>,
+        id: &str,
+        conversation: String,
+        finder: crate::topology_store::MentionFinder,
+    ) -> Result<serde_json::Value> {
         let soul = self.soul(id)?.clone();
         let _g = self.gate.lock().await;
         let path = soul.path.clone();
         let _d = doing::now(format!("topology of {conversation} in {}", path.display()));
-        tokio::task::spawn_blocking(move || crate::topology_store::measure_conversation(&path, &conversation))
+        tokio::task::spawn_blocking(move || crate::topology_store::measure_conversation(&path, &conversation, &finder))
             .await
             .map_err(|e| anyhow!("topology task panicked: {e}"))?
     }
