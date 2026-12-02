@@ -174,11 +174,7 @@ impl Daemon {
     }
 
     /// One soul's memory pass: read, decide, write, repair.
-    async fn write_one(
-        self: &Arc<Self>,
-        id: &str,
-        w: &MemoryWriter,
-    ) -> Result<()> {
+    async fn write_one(self: &Arc<Self>, id: &str, w: &MemoryWriter) -> Result<()> {
         let soul = self.soul(id)?.clone();
         let sp = Arc::new(self.speakers(id)?);
         // The mark is taken now and put back wherever work is left. A sync

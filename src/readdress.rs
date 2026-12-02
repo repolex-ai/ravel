@@ -108,7 +108,10 @@ pub fn move_store(store_dir: &Path, names: &Names) -> Result<Moved> {
     let old_base = Names::bare().base();
     let new_base = names.base();
     if old_base == new_base {
-        bail!("{} has no squad and username; its addresses do not move", store_dir.display());
+        bail!(
+            "{} has no squad and username; its addresses do not move",
+            store_dir.display()
+        );
     }
     let building = sibling(store_dir, BUILDING);
     let kept = sibling(store_dir, KEPT);
@@ -255,7 +258,8 @@ mod tests {
         let store_dir = dir.join("oxigraph");
         {
             let s = graph::open(&store_dir).unwrap();
-            s.load_from_reader(RdfFormat::NQuads, OLD.as_bytes()).unwrap();
+            s.load_from_reader(RdfFormat::NQuads, OLD.as_bytes())
+                .unwrap();
             s.flush().unwrap();
         }
         let names = Names::new("7r1pl3f0rc3", "spacegoat").unwrap();
@@ -331,13 +335,36 @@ mod tests {
             let r = "https://repolex.ai/ontology/ravel/";
             println!("{label}");
             println!("  statements        {}", s.len().unwrap());
-            println!("  named graphs      {}", one("SELECT (COUNT(DISTINCT ?g) AS ?n) WHERE { GRAPH ?g { ?s ?p ?o } }"));
-            println!("  turns             {}", one(&format!("SELECT (COUNT(DISTINCT ?t) AS ?n) WHERE {{ GRAPH ?g {{ ?t a <{r}Turn> }} }}")));
-            println!("  turn rows         {}", one(&format!("SELECT (COUNT(?t) AS ?n) WHERE {{ GRAPH ?g {{ ?t a <{r}Turn> }} }}")));
-            println!("  memory notes      {}", one(&format!("SELECT (COUNT(?m) AS ?n) WHERE {{ GRAPH ?g {{ ?m <{r}memoryLevel> 0 }} }}")));
+            println!(
+                "  named graphs      {}",
+                one("SELECT (COUNT(DISTINCT ?g) AS ?n) WHERE { GRAPH ?g { ?s ?p ?o } }")
+            );
+            println!(
+                "  turns             {}",
+                one(&format!(
+                    "SELECT (COUNT(DISTINCT ?t) AS ?n) WHERE {{ GRAPH ?g {{ ?t a <{r}Turn> }} }}"
+                ))
+            );
+            println!(
+                "  turn rows         {}",
+                one(&format!(
+                    "SELECT (COUNT(?t) AS ?n) WHERE {{ GRAPH ?g {{ ?t a <{r}Turn> }} }}"
+                ))
+            );
+            println!(
+                "  memory notes      {}",
+                one(&format!(
+                    "SELECT (COUNT(?m) AS ?n) WHERE {{ GRAPH ?g {{ ?m <{r}memoryLevel> 0 }} }}"
+                ))
+            );
             println!("  memory merges     {}", one(&format!("SELECT (COUNT(?m) AS ?n) WHERE {{ GRAPH ?g {{ ?m <{r}memoryLevel> ?l FILTER(?l > 0) }} }}")));
             println!("  note-to-turn links that land on a turn  {}", one(&format!("SELECT (COUNT(*) AS ?n) WHERE {{ GRAPH ?mg {{ ?m <{r}memoryLevel> 0 ; <{r}relatedToId> ?t }} FILTER EXISTS {{ GRAPH ?g {{ ?t a <{r}Turn> }} }} }}")));
-            println!("  graphs described  {}", one(&format!("SELECT (COUNT(DISTINCT ?g) AS ?n) WHERE {{ ?g <{r}visibility> ?v }}")));
+            println!(
+                "  graphs described  {}",
+                one(&format!(
+                    "SELECT (COUNT(DISTINCT ?g) AS ?n) WHERE {{ ?g <{r}visibility> ?v }}"
+                ))
+            );
             println!("  old addresses     {}", one("SELECT (COUNT(*) AS ?n) WHERE { GRAPH ?g { ?s ?p ?o } FILTER(STRSTARTS(STR(?s), \"https://repolex.ai/ravel/\")) }"));
         };
         {
@@ -346,7 +373,10 @@ mod tests {
         }
         let t = std::time::Instant::now();
         let s = open_current(&repo, &names).unwrap();
-        println!("moved and memory rebuilt in {:.1}s", t.elapsed().as_secs_f64());
+        println!(
+            "moved and memory rebuilt in {:.1}s",
+            t.elapsed().as_secs_f64()
+        );
         counts(&s, "AFTER");
         // What an outside caller sees: base names, and a short address read
         // against this soul's root.
@@ -370,7 +400,8 @@ mod tests {
     fn a_repo_with_no_squad_is_never_old() {
         let dir = scratch("bare");
         let s = graph::open(dir.join("oxigraph")).unwrap();
-        s.load_from_reader(RdfFormat::NQuads, OLD.as_bytes()).unwrap();
+        s.load_from_reader(RdfFormat::NQuads, OLD.as_bytes())
+            .unwrap();
         assert!(!is_old(&s, &Names::bare()).unwrap());
         assert!(is_old(&s, &Names::new("7r1pl3f0rc3", "spacegoat").unwrap()).unwrap());
         drop(s);

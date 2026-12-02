@@ -60,11 +60,15 @@ pub fn parse_transcript(jsonl: &str) -> Result<Vec<Event>> {
         // A reply that names its model is the soul's. Input is a person's
         // when it is typed words in a main conversation; in a subagent's
         // file (`isSidechain`) the input is the parent agent's prompt.
-        let sidechain = o.get("isSidechain").and_then(Value::as_bool).unwrap_or(false);
+        let sidechain = o
+            .get("isSidechain")
+            .and_then(Value::as_bool)
+            .unwrap_or(false);
         e.wrote = match t {
             "assistant" if e.model.is_some() => crate::Wrote::Soul,
-            "user" if !sidechain
-                && crate::memory_extract::persons_own(&crate::memory_extract::authored(&e)) =>
+            "user"
+                if !sidechain
+                    && crate::memory_extract::persons_own(&crate::memory_extract::authored(&e)) =>
             {
                 crate::Wrote::Person
             }
@@ -280,7 +284,11 @@ mod tests {
         assert!(e.iter().all(|e| e.model_setting.is_none()));
         assert_eq!(
             e.iter().map(|e| e.wrote).collect::<Vec<_>>(),
-            [crate::Wrote::Person, crate::Wrote::Soul, crate::Wrote::Nobody],
+            [
+                crate::Wrote::Person,
+                crate::Wrote::Soul,
+                crate::Wrote::Nobody
+            ],
             "typed words, a model's reply, a reply the harness made itself"
         );
         let sub = parse_transcript(
@@ -288,6 +296,9 @@ mod tests {
 {"type":"user","uuid":"n1","timestamp":"2026-10-14T12:00:00Z","message":{"role":"user","content":"<task-notification>done</task-notification>"}}"#,
         )
         .unwrap();
-        assert!(sub.iter().all(|e| e.wrote == crate::Wrote::Nobody), "a subagent's prompt and a harness notice are no person's words");
+        assert!(
+            sub.iter().all(|e| e.wrote == crate::Wrote::Nobody),
+            "a subagent's prompt and a harness notice are no person's words"
+        );
     }
 }

@@ -184,9 +184,13 @@ fn main() -> Result<()> {
         ["sync", s] => sync(&client, &resolve(&client, Some(s))?, None),
         ["sync", s, dir] => sync(&client, &resolve(&client, Some(s))?, Some(dir)),
         ["topology", conv] => topology(&client, &resolve(&client, None)?, conv, "pattern"),
-        ["topology", conv, "--gliner"] => topology(&client, &resolve(&client, None)?, conv, "gliner"),
+        ["topology", conv, "--gliner"] => {
+            topology(&client, &resolve(&client, None)?, conv, "gliner")
+        }
         ["topology", s, conv] => topology(&client, &resolve(&client, Some(s))?, conv, "pattern"),
-        ["topology", s, conv, "--gliner"] => topology(&client, &resolve(&client, Some(s))?, conv, "gliner"),
+        ["topology", s, conv, "--gliner"] => {
+            topology(&client, &resolve(&client, Some(s))?, conv, "gliner")
+        }
         ["import", dir] => import(&client, &resolve(&client, None)?, dir),
         ["import", s, dir] => import(&client, &resolve(&client, Some(s))?, dir),
         ["biography"] => biography(&client, &resolve(&client, None)?),
@@ -285,11 +289,14 @@ fn soul_name(client: &Client, id: &str) -> String {
         .get("/ravel/stores")
         .ok()
         .and_then(|v| {
-            v.as_array()?.iter().find(|s| address(s).as_deref() == Some(id)).and_then(|s| {
-                std::path::Path::new(s["path"].as_str()?)
-                    .file_name()
-                    .map(|n| n.to_string_lossy().into_owned())
-            })
+            v.as_array()?
+                .iter()
+                .find(|s| address(s).as_deref() == Some(id))
+                .and_then(|s| {
+                    std::path::Path::new(s["path"].as_str()?)
+                        .file_name()
+                        .map(|n| n.to_string_lossy().into_owned())
+                })
         })
         .unwrap_or_else(|| id.to_string())
 }
@@ -847,11 +854,20 @@ fn stored_query(client: &Client, id: &str, qid: &str, params: &[&str], json: boo
     // for: telling someone to give image=<iri> to a query ravel will never
     // run sends them the wrong way. The list knows each query's service.
     if let Ok(list) = client.gitlexd().get(&format!("/git-lex/{id}/query")) {
-        let other = list["queries"].as_array().into_iter().flatten().find_map(|q| {
-            (q["id"].as_str() == Some(qid))
-                .then(|| q["service"].as_str().filter(|s| *s != "ravel").map(str::to_string))
-                .flatten()
-        });
+        let other = list["queries"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .find_map(|q| {
+                (q["id"].as_str() == Some(qid))
+                    .then(|| {
+                        q["service"]
+                            .as_str()
+                            .filter(|s| *s != "ravel")
+                            .map(str::to_string)
+                    })
+                    .flatten()
+            });
         if let Some(service) = other {
             eprintln!("This query runs against {service}. Ravel runs only ravel queries.\nRun it with: syrinx query '{qid}'");
             std::process::exit(2);
@@ -879,7 +895,11 @@ fn stored_query(client: &Client, id: &str, qid: &str, params: &[&str], json: boo
     let qid = q["id"].as_str().unwrap_or(qid);
     let service = q["service"].as_str().unwrap_or("");
     if service != "ravel" {
-        let service = if service.is_empty() { "(no service)" } else { service };
+        let service = if service.is_empty() {
+            "(no service)"
+        } else {
+            service
+        };
         eprintln!("This query runs against {service}. Ravel runs only ravel queries.\nRun it with: syrinx query '{qid}'");
         std::process::exit(2);
     }
@@ -895,7 +915,11 @@ fn stored_list(client: &Client, id: &str) -> Result<()> {
         .gitlexd()
         .get(&format!("/git-lex/{id}/query"))
         .context("gitlexd could not list the stored queries")?;
-    let list = v["queries"].as_array().or_else(|| v.as_array()).cloned().unwrap_or_default();
+    let list = v["queries"]
+        .as_array()
+        .or_else(|| v.as_array())
+        .cloned()
+        .unwrap_or_default();
     for q in &list {
         let params: Vec<&str> = q["parameters"]
             .as_array()
@@ -906,10 +930,18 @@ fn stored_list(client: &Client, id: &str) -> Result<()> {
             q["id"].as_str().unwrap_or("?"),
             q["service"].as_str().unwrap_or("(none)"),
             q["title"].as_str().unwrap_or(""),
-            if params.is_empty() { String::new() } else { format!("  [{}]", params.join(", ")) }
+            if params.is_empty() {
+                String::new()
+            } else {
+                format!("  [{}]", params.join(", "))
+            }
         );
     }
-    println!("[{} stored quer{}] run one with: ravel query '<id>' [name=value ...]", list.len(), if list.len() == 1 { "y" } else { "ies" });
+    println!(
+        "[{} stored quer{}] run one with: ravel query '<id>' [name=value ...]",
+        list.len(),
+        if list.len() == 1 { "y" } else { "ies" }
+    );
     Ok(())
 }
 
@@ -1133,8 +1165,16 @@ mod tests {
         ] {
             assert!(super::is_sparql_text(text), "{text:?} is text");
         }
-        for name in ["<soul/Query/recent>", "<copia/Query/being-description>", "recent", "since=2026-11-01"] {
-            assert!(!super::is_sparql_text(name), "{name:?} is a name or a parameter");
+        for name in [
+            "<soul/Query/recent>",
+            "<copia/Query/being-description>",
+            "recent",
+            "since=2026-11-01",
+        ] {
+            assert!(
+                !super::is_sparql_text(name),
+                "{name:?} is a name or a parameter"
+            );
         }
     }
 

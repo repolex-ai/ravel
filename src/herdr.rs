@@ -73,7 +73,8 @@ pub fn unsigned_peer_line(text: &str) -> bool {
     fn name(s: &str) -> bool {
         !s.is_empty()
             && s.len() <= 40
-            && s.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
+            && s.chars()
+                .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
     }
     let Some(inner) = first_line(text)
         .and_then(|l| l.strip_prefix('['))
@@ -134,12 +135,22 @@ mod tests {
     #[test]
     fn a_username_is_kept_only_when_it_is_a_slug() {
         let l = |u: &str| format!("--herdr v=1 from=m4xx soul={SOUL} user={u} id=ab--");
-        assert_eq!(sender_claim(&l("m4xx")).unwrap().user.as_deref(), Some("m4xx"));
-        assert_eq!(sender_claim(&l("tr1p-l3x")).unwrap().user.as_deref(), Some("tr1p-l3x"));
+        assert_eq!(
+            sender_claim(&l("m4xx")).unwrap().user.as_deref(),
+            Some("m4xx")
+        );
+        assert_eq!(
+            sender_claim(&l("tr1p-l3x")).unwrap().user.as_deref(),
+            Some("tr1p-l3x")
+        );
         for bad in ["spaceGOAT", "a--b", "-a", "a-", "a/b", "a.b"] {
             let c = sender_claim(&l(bad)).unwrap();
             assert_eq!(c.user, None, "{bad}");
-            assert_eq!(c.from.as_deref(), Some("m4xx"), "the rest of the line still reads");
+            assert_eq!(
+                c.from.as_deref(),
+                Some("m4xx"),
+                "the rest of the line still reads"
+            );
         }
     }
 
@@ -216,7 +227,12 @@ mod tests {
         ] {
             assert!(unsigned_peer_line(t), "{t}");
         }
-        for t in ["fix it please", "[Request interrupted by user]", "[] x", "see [kira] later"] {
+        for t in [
+            "fix it please",
+            "[Request interrupted by user]",
+            "[] x",
+            "see [kira] later",
+        ] {
             assert!(!unsigned_peer_line(t), "{t}");
         }
         let c = sender_claim("<USER_REQUEST>\n--herdr v=1 from=th34 user=4m41th34--\nhi").unwrap();

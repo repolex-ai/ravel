@@ -21,9 +21,9 @@
 //!    not by subject — see `soul.rs`.
 
 use crate::annotate::annotation_nt;
+use crate::names::Names;
 use crate::project::project_nt;
 use crate::reader::Annotation;
-use crate::names::Names;
 use crate::{Event, RAVEL_NS};
 use anyhow::{Context, Result};
 use oxigraph::io::{RdfFormat, RdfParser};
@@ -383,7 +383,11 @@ pub fn append_transcript(
 ) -> Result<()> {
     let graph_iri = transcript_graph_iri(names, transcript_id);
     let graph = NamedNode::new(&graph_iri).context("transcript graph IRI")?;
-    let mut nt = project_nt(events, &names.turn_partition(), &crate::project::Who::of(names))?;
+    let mut nt = project_nt(
+        events,
+        &names.turn_partition(),
+        &crate::project::Who::of(names),
+    )?;
     nt.push_str(&annotation_nt(anns, transcript_id, names)?);
     let parser = RdfParser::from_format(RdfFormat::NTriples).with_default_graph(graph.clone());
     store.load_from_reader(parser, nt.as_bytes())?;
@@ -483,8 +487,10 @@ pub fn keep_recent(store: &Store, names: &Names, loaded: &[Event]) -> Result<()>
              ORDER BY DESC(?ts) LIMIT {}",
             RECENT_TURNS * 2
         );
-        if let QueryResults::Solutions(rows) =
-            SparqlEvaluator::new().parse_query(&q)?.on_store(store).execute()?
+        if let QueryResults::Solutions(rows) = SparqlEvaluator::new()
+            .parse_query(&q)?
+            .on_store(store)
+            .execute()?
         {
             for row in rows {
                 let row = row?;
@@ -733,11 +739,12 @@ mod tests {
         };
         assert_eq!(rows.count(), 700);
         // It is described as a plain named graph, private, with its owner.
-        let said: Vec<String> = query_rows(&store, &format!("SELECT ?o WHERE {{ <{recent}> ?p ?o }}"))
-            .unwrap()
-            .into_iter()
-            .map(|r| r["o"].clone())
-            .collect();
+        let said: Vec<String> =
+            query_rows(&store, &format!("SELECT ?o WHERE {{ <{recent}> ?p ?o }}"))
+                .unwrap()
+                .into_iter()
+                .map(|r| r["o"].clone())
+                .collect();
         assert!(said.contains(&format!("{RAVEL_NS}NamedGraph")), "{said:?}");
         assert!(said.contains(&"private".to_string()));
         assert!(said.iter().any(|o| o.ends_with("/soul/Soul/spacegoat")));
@@ -777,8 +784,10 @@ mod tests {
         assert_eq!(anns.len(), 1);
 
         // ingest twice — idempotent: triple count stable, no duplication.
-        let n1 = ingest_annotations(&store, &evs, &anns, "sess-A", &crate::names::Names::bare()).unwrap();
-        let n2 = ingest_annotations(&store, &evs, &anns, "sess-A", &crate::names::Names::bare()).unwrap();
+        let n1 = ingest_annotations(&store, &evs, &anns, "sess-A", &crate::names::Names::bare())
+            .unwrap();
+        let n2 = ingest_annotations(&store, &evs, &anns, "sess-A", &crate::names::Names::bare())
+            .unwrap();
         assert!(n1 > 0);
         assert_eq!(n1, n2, "re-ingest must not change the graph (idempotent)");
 
@@ -859,7 +868,14 @@ mod tests {
         let anns = emojikey_read(&evs);
         assert_eq!(anns.len(), 1, "only the middle turn has an emojikey");
 
-        ingest_transcript(&store, &evs, &anns, "sess-full", &crate::names::Names::bare()).unwrap();
+        ingest_transcript(
+            &store,
+            &evs,
+            &anns,
+            "sess-full",
+            &crate::names::Names::bare(),
+        )
+        .unwrap();
 
         // ALL THREE turns are present as spine nodes (not just the annotated one).
         let count_q = format!(
@@ -899,7 +915,10 @@ mod tests {
         }
         let n = |q: &str| query_rows(&store, q).unwrap()[0]["n"].clone();
         // 2,600 transcripts and the list of the newest turns.
-        assert_eq!(n("SELECT (COUNT(DISTINCT ?g) AS ?n) WHERE { GRAPH ?g { ?s ?p ?o } }"), "2601");
+        assert_eq!(
+            n("SELECT (COUNT(DISTINCT ?g) AS ?n) WHERE { GRAPH ?g { ?s ?p ?o } }"),
+            "2601"
+        );
         assert_eq!(n("SELECT (COUNT(DISTINCT ?g) AS ?n) WHERE { ?g <https://repolex.ai/ontology/ravel/visibility> ?v }"), "2601");
         assert_eq!(store.named_graphs().count(), 2601);
         drop(store);
@@ -928,12 +947,26 @@ mod tests {
         assert!(objects.contains(&"private"));
         assert!(objects.contains(&"https://repolex.ai/7r1pl3f0rc3/spacegoat/soul/Soul/spacegoat"));
         // The turn is under the soul's own root.
-        let t = query_rows(&store, "SELECT ?t WHERE { GRAPH ?g { ?t a <https://repolex.ai/ontology/ravel/Turn> } }").unwrap();
-        assert_eq!(t[0]["t"], "https://repolex.ai/7r1pl3f0rc3/spacegoat/ravel/Turn/only");
+        let t = query_rows(
+            &store,
+            "SELECT ?t WHERE { GRAPH ?g { ?t a <https://repolex.ai/ontology/ravel/Turn> } }",
+        )
+        .unwrap();
+        assert_eq!(
+            t[0]["t"],
+            "https://repolex.ai/7r1pl3f0rc3/spacegoat/ravel/Turn/only"
+        );
 
         drop_graph(&store, &NamedNode::new(g).unwrap()).unwrap();
-        assert!(said(&store).is_empty(), "a dropped graph is no longer announced");
-        let left = query_rows(&store, &format!("SELECT ?s WHERE {{ GRAPH <{g}> {{ ?s ?p ?o }} }}")).unwrap();
+        assert!(
+            said(&store).is_empty(),
+            "a dropped graph is no longer announced"
+        );
+        let left = query_rows(
+            &store,
+            &format!("SELECT ?s WHERE {{ GRAPH <{g}> {{ ?s ?p ?o }} }}"),
+        )
+        .unwrap();
         assert!(left.is_empty());
     }
 }

@@ -52,9 +52,7 @@ pub enum Needs<'a> {
 pub fn needs<'a>(method: &Method, path: &'a str) -> Needs<'a> {
     let parts: Vec<&str> = path.trim_matches('/').split('/').collect();
     match (method, parts.as_slice()) {
-        (&Method::GET, ["ravel", "health"]) | (&Method::GET, ["ravel", "stores"]) => {
-            Needs::Nothing
-        }
+        (&Method::GET, ["ravel", "health"]) | (&Method::GET, ["ravel", "stores"]) => Needs::Nothing,
         (&Method::POST, ["ravel", "sync"]) | (&Method::POST, ["ravel", "shutdown"]) => {
             Needs::MachineOwner
         }
@@ -86,7 +84,11 @@ fn no_token(what: &str) -> Refusal {
 }
 
 fn forbidden(reason: String) -> Refusal {
-    Refusal { status: 403, reason, www_authenticate: None }
+    Refusal {
+        status: 403,
+        reason,
+        www_authenticate: None,
+    }
 }
 
 fn scope(caller: &Caller, word: &str) -> Result<(), Refusal> {
@@ -213,7 +215,13 @@ pub async fn check(State(d): State<Arc<Daemon>>, req: Request, next: Next) -> Re
         Needs::WriteSoul(org, store) => d.soul_named(org, store).ok(),
         _ => None,
     };
-    match decide(&needs, caller.as_ref(), soul, owner.as_ref(), READS_NEED_A_TOKEN) {
+    match decide(
+        &needs,
+        caller.as_ref(),
+        soul,
+        owner.as_ref(),
+        READS_NEED_A_TOKEN,
+    ) {
         Ok(()) => next.run(req).await,
         Err(r) => respond(r),
     }
@@ -248,11 +256,19 @@ mod tests {
     }
 
     fn soul() -> Soul {
-        Soul { id: ME[..6].into(), genesis: ME.into(), path: "/x".into() }
+        Soul {
+            id: ME[..6].into(),
+            genesis: ME.into(),
+            path: "/x".into(),
+        }
     }
 
     fn owner() -> Owner {
-        Owner { owner: format!("https://repolex.ai/soul/Soul/{BOSS}"), genesis: BOSS.into(), since: 0 }
+        Owner {
+            owner: format!("https://repolex.ai/soul/Soul/{BOSS}"),
+            genesis: BOSS.into(),
+            since: 0,
+        }
     }
 
     fn go(n: Needs<'_>, c: Option<Caller>) -> Result<(), u16> {
@@ -265,14 +281,43 @@ mod tests {
     #[ignore]
     fn real_token_is_identified() {
         let keys = tessera::HostKeys::new(crate::daemon::identity_dir().join("jwks.json"));
-        let header = format!("Bearer {}", std::env::var("RAVEL_TOKEN").expect("RAVEL_TOKEN"));
-        let c = keys.identify(Some(&header), now()).unwrap().expect("a caller");
+        let header = format!(
+            "Bearer {}",
+            std::env::var("RAVEL_TOKEN").expect("RAVEL_TOKEN")
+        );
+        let c = keys
+            .identify(Some(&header), now())
+            .unwrap()
+            .expect("a caller");
         let owner = keys.owner().unwrap();
-        println!("genesis {} username {:?} squad {:?} actor {:?}", c.genesis, c.username, c.squad, c.actor);
-        println!("machine owner recorded: {}, caller is owner: {}", owner.is_some(), owner.as_ref().is_some_and(|o| o.matches(&c)));
-        let me = Soul { id: c.genesis[..6].into(), genesis: c.genesis.clone(), path: "/x".into() };
-        assert!(decide(&Needs::WriteSoul("7r1pl3f0rc3", "me"), Some(&c), Some(&me), owner.as_ref(), false).is_ok());
-        assert_eq!(decide(&Needs::MachineOwner, Some(&c), None, owner.as_ref(), false).unwrap_err().status, 403);
+        println!(
+            "genesis {} username {:?} squad {:?} actor {:?}",
+            c.genesis, c.username, c.squad, c.actor
+        );
+        println!(
+            "machine owner recorded: {}, caller is owner: {}",
+            owner.is_some(),
+            owner.as_ref().is_some_and(|o| o.matches(&c))
+        );
+        let me = Soul {
+            id: c.genesis[..6].into(),
+            genesis: c.genesis.clone(),
+            path: "/x".into(),
+        };
+        assert!(decide(
+            &Needs::WriteSoul("7r1pl3f0rc3", "me"),
+            Some(&c),
+            Some(&me),
+            owner.as_ref(),
+            false
+        )
+        .is_ok());
+        assert_eq!(
+            decide(&Needs::MachineOwner, Some(&c), None, owner.as_ref(), false)
+                .unwrap_err()
+                .status,
+            403
+        );
     }
 
     #[test]
@@ -281,13 +326,31 @@ mod tests {
         assert_eq!(needs(&Method::GET, "/ravel/stores"), Needs::Nothing);
         assert_eq!(needs(&Method::POST, "/ravel/sync"), Needs::MachineOwner);
         assert_eq!(needs(&Method::POST, "/ravel/shutdown"), Needs::MachineOwner);
-        assert_eq!(needs(&Method::POST, "/ravel/7r1pl3f0rc3/spacegoat/sync"), Needs::WriteSoul("7r1pl3f0rc3", "spacegoat"));
-        assert_eq!(needs(&Method::POST, "/ravel/7r1pl3f0rc3/spacegoat/import"), Needs::WriteSoul("7r1pl3f0rc3", "spacegoat"));
-        assert_eq!(needs(&Method::POST, "/ravel/7r1pl3f0rc3/spacegoat/query"), Needs::Read);
-        assert_eq!(needs(&Method::POST, "/ravel/7r1pl3f0rc3/spacegoat/sparql"), Needs::Read);
-        assert_eq!(needs(&Method::GET, "/ravel/7r1pl3f0rc3/spacegoat/memory"), Needs::Read);
+        assert_eq!(
+            needs(&Method::POST, "/ravel/7r1pl3f0rc3/spacegoat/sync"),
+            Needs::WriteSoul("7r1pl3f0rc3", "spacegoat")
+        );
+        assert_eq!(
+            needs(&Method::POST, "/ravel/7r1pl3f0rc3/spacegoat/import"),
+            Needs::WriteSoul("7r1pl3f0rc3", "spacegoat")
+        );
+        assert_eq!(
+            needs(&Method::POST, "/ravel/7r1pl3f0rc3/spacegoat/query"),
+            Needs::Read
+        );
+        assert_eq!(
+            needs(&Method::POST, "/ravel/7r1pl3f0rc3/spacegoat/sparql"),
+            Needs::Read
+        );
+        assert_eq!(
+            needs(&Method::GET, "/ravel/7r1pl3f0rc3/spacegoat/memory"),
+            Needs::Read
+        );
         // A route added later and not listed is held as a read, never open.
-        assert_eq!(needs(&Method::GET, "/ravel/7r1pl3f0rc3/spacegoat/anything-new"), Needs::Read);
+        assert_eq!(
+            needs(&Method::GET, "/ravel/7r1pl3f0rc3/spacegoat/anything-new"),
+            Needs::Read
+        );
         // GET on a write path is not a write, and is not open either.
         assert_eq!(needs(&Method::GET, "/ravel/shutdown"), Needs::Read);
     }
@@ -303,28 +366,67 @@ mod tests {
     #[test]
     fn a_service_reads_only_with_the_read_scope() {
         assert_eq!(go(Needs::Read, Some(service(OTHER, &[READ]))), Ok(()));
-        assert_eq!(go(Needs::Read, Some(service(OTHER, &["pan:read"]))), Err(403));
+        assert_eq!(
+            go(Needs::Read, Some(service(OTHER, &["pan:read"]))),
+            Err(403)
+        );
     }
 
     #[test]
     fn a_soul_writes_to_itself_and_to_no_other() {
-        assert_eq!(go(Needs::WriteSoul("7r1pl3f0rc3", "spacegoat"), None), Err(401));
-        assert_eq!(go(Needs::WriteSoul("7r1pl3f0rc3", "spacegoat"), Some(caller(ME))), Ok(()));
-        assert_eq!(go(Needs::WriteSoul("7r1pl3f0rc3", "spacegoat"), Some(caller(OTHER))), Err(403));
-        assert_eq!(go(Needs::WriteSoul("7r1pl3f0rc3", "spacegoat"), Some(caller(BOSS))), Ok(()));
+        assert_eq!(
+            go(Needs::WriteSoul("7r1pl3f0rc3", "spacegoat"), None),
+            Err(401)
+        );
+        assert_eq!(
+            go(
+                Needs::WriteSoul("7r1pl3f0rc3", "spacegoat"),
+                Some(caller(ME))
+            ),
+            Ok(())
+        );
+        assert_eq!(
+            go(
+                Needs::WriteSoul("7r1pl3f0rc3", "spacegoat"),
+                Some(caller(OTHER))
+            ),
+            Err(403)
+        );
+        assert_eq!(
+            go(
+                Needs::WriteSoul("7r1pl3f0rc3", "spacegoat"),
+                Some(caller(BOSS))
+            ),
+            Ok(())
+        );
     }
 
     #[test]
     fn a_soul_is_matched_by_first_commit_whatever_its_address() {
         let mut c = caller(ME);
         c.subject = "https://repolex.ai/7r1pl3f0rc3/spacegoat/soul/Soul/spacegoat".into();
-        assert_eq!(go(Needs::WriteSoul("7r1pl3f0rc3", "spacegoat"), Some(c)), Ok(()));
+        assert_eq!(
+            go(Needs::WriteSoul("7r1pl3f0rc3", "spacegoat"), Some(c)),
+            Ok(())
+        );
     }
 
     #[test]
     fn a_service_writes_only_with_the_write_scope() {
-        assert_eq!(go(Needs::WriteSoul("7r1pl3f0rc3", "spacegoat"), Some(service(ME, &[WRITE]))), Ok(()));
-        assert_eq!(go(Needs::WriteSoul("7r1pl3f0rc3", "spacegoat"), Some(service(ME, &[READ]))), Err(403));
+        assert_eq!(
+            go(
+                Needs::WriteSoul("7r1pl3f0rc3", "spacegoat"),
+                Some(service(ME, &[WRITE]))
+            ),
+            Ok(())
+        );
+        assert_eq!(
+            go(
+                Needs::WriteSoul("7r1pl3f0rc3", "spacegoat"),
+                Some(service(ME, &[READ]))
+            ),
+            Err(403)
+        );
     }
 
     #[test]
@@ -332,7 +434,10 @@ mod tests {
         assert_eq!(go(Needs::MachineOwner, None), Err(401));
         assert_eq!(go(Needs::MachineOwner, Some(caller(ME))), Err(403));
         assert_eq!(go(Needs::MachineOwner, Some(caller(BOSS))), Ok(()));
-        assert_eq!(go(Needs::MachineOwner, Some(service(BOSS, &[WRITE]))), Err(403));
+        assert_eq!(
+            go(Needs::MachineOwner, Some(service(BOSS, &[WRITE]))),
+            Err(403)
+        );
         let r = decide(&Needs::MachineOwner, Some(&caller(BOSS)), None, None, false);
         assert_eq!(r.unwrap_err().status, 403);
     }

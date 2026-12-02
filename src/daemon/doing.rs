@@ -53,8 +53,12 @@ mod tests {
     #[test]
     fn a_thing_is_listed_while_it_runs_and_not_after() {
         let d = super::now("counting sheep 7f3a");
-        assert!(super::list().iter().any(|l| l.starts_with("counting sheep 7f3a (for ")));
+        assert!(super::list()
+            .iter()
+            .any(|l| l.starts_with("counting sheep 7f3a (for ")));
         drop(d);
-        assert!(!super::list().iter().any(|l| l.contains("counting sheep 7f3a")));
+        assert!(!super::list()
+            .iter()
+            .any(|l| l.contains("counting sheep 7f3a")));
     }
 }
