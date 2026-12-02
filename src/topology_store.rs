@@ -26,8 +26,9 @@ use anyhow::{Context, Result};
 use oxigraph::io::{RdfFormat, RdfParser};
 use oxigraph::model::{GraphName, Literal, NamedNode, NamedOrBlankNode, Quad};
 use oxigraph::store::Store;
+use serde_json::Value;
 use sha2::{Digest, Sha256};
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 /// The version of the method. Raised when the same conversation would be
 /// scored differently.
@@ -484,7 +485,9 @@ impl TopologyQuery {
         ]
     }
 
-    /// The SPARQL text for one conversation of one soul.
+    /// The view's main query for one conversation of one soul. For
+    /// `Relations` this is the claims alone: `queries` adds what the ends
+    /// need and `assemble` joins them.
     pub fn sparql(self, names: &Names, conversation_id: &str) -> String {
         let r = reader_graph_iri(names, conversation_id);
         let t = crate::graph::transcript_graph_iri(names, conversation_id);
@@ -514,28 +517,18 @@ impl TopologyQuery {
                  BIND(STRAFTER(STR(?turn), \"{turn}\") AS ?event_id)\n}} ORDER BY ?event_id ?start"
             ),
             TopologyQuery::Relations => format!(
-                "SELECT ?event_id ?subj ?pred ?obj ?polarity ?head_event_id ?head_start ?head_end \
-                 ?tail_event_id ?tail_start ?tail_end ?channel ?span_turns ?score \
+                "SELECT ?claim ?s ?o ?event_id ?subj ?pred ?obj ?polarity ?channel ?span_turns ?score \
                  ?supersedes_event_id ?supersedes_subj ?supersedes_pred ?supersedes_obj WHERE {{\n\
-                 GRAPH <{r}> {{ ?claim a ravel:RelationClaim ; rdf:reifies ?said ; ravel:polarity ?polarity ;\n\
-                 ravel:atTurn ?turn ; ravel:sig_channel ?channel ; ravel:sig_span_turns ?span_turns ;\n\
-                 prov:wasDerivedFrom ?head , ?tail .\n\
-                 BIND(SUBJECT(?said) AS ?s) BIND(PREDICATE(?said) AS ?p) BIND(OBJECT(?said) AS ?o)\n\
+                 GRAPH <{r}> {{ ?claim a ravel:RelationClaim ; rdf:reifies <<( ?s ?p ?o )>> ; ravel:polarity ?polarity ;\n\
+                 ravel:atTurn ?turn ; ravel:sig_channel ?channel ; ravel:sig_span_turns ?span_turns .\n\
                  ?s ravel:entityId ?subj . ?o ravel:entityId ?obj .\n\
-                 ?head ravel:mentions ?s ; oa:hasTarget ?ht . ?ht ravel:atTurn ?hturn ; oa:hasSelector ?hs .\n\
-                 ?hs oa:start ?head_start ; oa:end ?head_end .\n\
-                 ?tail ravel:mentions ?o ; oa:hasTarget ?tt . ?tt ravel:atTurn ?tturn ; oa:hasSelector ?ts .\n\
-                 ?ts oa:start ?tail_start ; oa:end ?tail_end .\n\
                  OPTIONAL {{ ?claim ravel:sig_score ?score }}\n\
-                 OPTIONAL {{ ?claim ravel:supersedes ?prior . ?prior rdf:reifies ?was ; ravel:atTurn ?pturn .\n\
-                 BIND(SUBJECT(?was) AS ?ws) BIND(PREDICATE(?was) AS ?wp) BIND(OBJECT(?was) AS ?wo)\n\
+                 OPTIONAL {{ ?claim ravel:supersedes ?prior . ?prior rdf:reifies <<( ?ws ?wp ?wo )>> ; ravel:atTurn ?pturn .\n\
                  ?ws ravel:entityId ?supersedes_subj . ?wo ravel:entityId ?supersedes_obj .\n\
                  BIND(STRAFTER(STR(?wp), \"{pred}\") AS ?supersedes_pred)\n\
                  BIND(STRAFTER(STR(?pturn), \"{turn}\") AS ?supersedes_event_id) }} }}\n\
                  BIND(STRAFTER(STR(?p), \"{pred}\") AS ?pred)\n\
-                 BIND(STRAFTER(STR(?turn), \"{turn}\") AS ?event_id)\n\
-                 BIND(STRAFTER(STR(?hturn), \"{turn}\") AS ?head_event_id)\n\
-                 BIND(STRAFTER(STR(?tturn), \"{turn}\") AS ?tail_event_id)\n}} ORDER BY ?event_id ?head_start ?tail_start"
+                 BIND(STRAFTER(STR(?turn), \"{turn}\") AS ?event_id)\n}}"
             ),
             TopologyQuery::Status => format!(
                 "SELECT ?reader ?version ?backend ?computed_at ?through_event_id (COUNT(?b) AS ?turns) WHERE {{\n\
@@ -549,6 +542,217 @@ impl TopologyQuery {
         };
         format!("{PREFIXES}{body}")
     }
+
+    /// Every query the view is answered from, in the order `assemble` takes
+    /// their answers. Each stays small on its own: the relations view never
+    /// asks the store to pair mentions with each other, which on a long
+    /// conversation is hundreds of millions of rows.
+    pub fn queries(self, names: &Names, conversation_id: &str, windowed: bool) -> Vec<String> {
+        let mut out = vec![self.sparql(names, conversation_id)];
+        let r = reader_graph_iri(names, conversation_id);
+        let turn = names.turn_partition();
+        if self == TopologyQuery::Relations {
+            out.push(format!(
+                "{PREFIXES}SELECT ?claim ?entity ?event_id ?start ?end WHERE {{\n\
+                 GRAPH <{r}> {{ ?claim a ravel:RelationClaim ; prov:wasDerivedFrom ?ann .\n\
+                 ?ann ravel:mentions ?entity ; oa:hasTarget ?target .\n\
+                 ?target ravel:atTurn ?turn ; oa:hasSelector ?sel . ?sel oa:start ?start ; oa:end ?end . }}\n\
+                 BIND(STRAFTER(STR(?turn), \"{turn}\") AS ?event_id)\n}}"
+            ));
+        }
+        let needs_positions = match self {
+            TopologyQuery::Relations => true,
+            TopologyQuery::Mentions => windowed,
+            TopologyQuery::Turns | TopologyQuery::Status => false,
+        };
+        if needs_positions {
+            out.push(format!(
+                "{PREFIXES}SELECT ?event_id ?turn_index WHERE {{\n\
+                 GRAPH <{r}> {{ ?ann oa:hasBody ?b ; oa:hasTarget ?target . ?b ravel:sig_turn_index ?turn_index .\n\
+                 ?target ravel:atTurn ?turn . }}\n\
+                 BIND(STRAFTER(STR(?turn), \"{turn}\") AS ?event_id)\n}}"
+            ));
+        }
+        out
+    }
+
+    /// The view's rows, as SPARQL results, from the answers to `queries`.
+    /// A window keeps the rows whose own turn lies inside it; a relation's
+    /// own turn is the one that said it, wherever its two ends are.
+    pub fn assemble(self, mut answers: Vec<Value>, window: Option<Window>) -> Result<Value> {
+        let positions: HashMap<String, u64> = match self {
+            TopologyQuery::Relations | TopologyQuery::Mentions if answers.len() > 1 => {
+                let last = answers.pop().expect("more than one answer");
+                bindings(&last)
+                    .iter()
+                    .filter_map(|b| {
+                        Some((
+                            cell(b, "event_id")?.to_string(),
+                            cell(b, "turn_index")?.parse().ok()?,
+                        ))
+                    })
+                    .collect()
+            }
+            _ => HashMap::new(),
+        };
+        let position = |b: &Value| -> Option<u64> {
+            match self {
+                TopologyQuery::Turns => cell(b, "turn_index")?.parse().ok(),
+                _ => positions.get(cell(b, "event_id")?).copied(),
+            }
+        };
+        let mut main = answers
+            .first()
+            .cloned()
+            .ok_or_else(|| anyhow::anyhow!("a topology view had no answer"))?;
+        if self == TopologyQuery::Relations {
+            let ends = answers
+                .get(1)
+                .ok_or_else(|| anyhow::anyhow!("the relations view had no answer for its ends"))?;
+            main = relations_with_ends(&main, ends);
+        }
+        let mut rows: Vec<Value> = bindings(&main).to_vec();
+        if let Some(w) = window {
+            rows.retain(|b| {
+                position(b).is_some_and(|i| i >= w.from_turn && i - w.from_turn < w.turns)
+            });
+        }
+        if self == TopologyQuery::Relations {
+            let number =
+                |b: &Value, k: &str| cell(b, k).and_then(|v| v.parse::<u64>().ok()).unwrap_or(0);
+            rows.sort_by_cached_key(|b| {
+                (
+                    position(b).unwrap_or(u64::MAX),
+                    number(b, "head_start"),
+                    number(b, "tail_start"),
+                )
+            });
+        }
+        main["results"]["bindings"] = Value::Array(rows);
+        Ok(main)
+    }
+}
+
+/// A run of turns, by `turn_index`, which counts the measured turns from 1.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Window {
+    pub from_turn: u64,
+    pub turns: u64,
+}
+
+/// A view's rows as plain values, read straight from a store: for a caller
+/// that holds the store itself and wants no SPARQL results document.
+pub fn view_rows(
+    store: &Store,
+    names: &Names,
+    conversation_id: &str,
+    query: TopologyQuery,
+    window: Option<Window>,
+) -> Result<Vec<HashMap<String, String>>> {
+    let mut answers = Vec::new();
+    for text in query.queries(names, conversation_id, window.is_some()) {
+        let rows: Vec<Value> = crate::graph::query_rows(store, &text)?
+            .into_iter()
+            .map(|r| {
+                Value::Object(
+                    r.into_iter()
+                        .map(|(k, v)| (k, serde_json::json!({ "type": "literal", "value": v })))
+                        .collect(),
+                )
+            })
+            .collect();
+        answers
+            .push(serde_json::json!({ "head": { "vars": [] }, "results": { "bindings": rows } }));
+    }
+    let out = query.assemble(answers, window)?;
+    Ok(bindings(&out)
+        .iter()
+        .filter_map(Value::as_object)
+        .map(|b| {
+            b.iter()
+                .filter_map(|(k, v)| Some((k.clone(), v["value"].as_str()?.to_string())))
+                .collect()
+        })
+        .collect())
+}
+
+fn bindings(answer: &Value) -> &[Value] {
+    answer["results"]["bindings"]
+        .as_array()
+        .map(Vec::as_slice)
+        .unwrap_or(&[])
+}
+
+fn cell<'a>(binding: &'a Value, name: &str) -> Option<&'a str> {
+    binding[name]["value"].as_str()
+}
+
+/// Each claim joined to the spans of its two ends. A claim is derived from
+/// the annotation of its subject and the annotation of its object; the end
+/// whose entity is the claim's subject is its head. Where both ends name one
+/// entity, the earlier span is the head.
+fn relations_with_ends(claims: &Value, ends: &Value) -> Value {
+    const COLUMNS: [&str; 18] = [
+        "event_id",
+        "subj",
+        "pred",
+        "obj",
+        "polarity",
+        "head_event_id",
+        "head_start",
+        "head_end",
+        "tail_event_id",
+        "tail_start",
+        "tail_end",
+        "channel",
+        "span_turns",
+        "score",
+        "supersedes_event_id",
+        "supersedes_subj",
+        "supersedes_pred",
+        "supersedes_obj",
+    ];
+    let mut by_claim: HashMap<&str, Vec<&Value>> = HashMap::new();
+    for e in bindings(ends) {
+        if let Some(c) = cell(e, "claim") {
+            by_claim.entry(c).or_default().push(e);
+        }
+    }
+    for of_claim in by_claim.values_mut() {
+        of_claim.sort_by_key(|e| {
+            (
+                cell(e, "event_id").unwrap_or("").to_string(),
+                cell(e, "start")
+                    .and_then(|v| v.parse::<u64>().ok())
+                    .unwrap_or(0),
+            )
+        });
+    }
+    let mut rows = Vec::new();
+    for c in bindings(claims) {
+        let Some(of_claim) = cell(c, "claim").and_then(|id| by_claim.get(id)) else {
+            continue;
+        };
+        let (s, o) = (cell(c, "s"), cell(c, "o"));
+        let head = of_claim.iter().find(|e| cell(e, "entity") == s);
+        let tail = of_claim.iter().rev().find(|e| cell(e, "entity") == o);
+        let (Some(head), Some(tail)) = (head, tail) else {
+            continue;
+        };
+        let mut row = serde_json::Map::new();
+        for k in COLUMNS {
+            if let Some(v) = c.get(k) {
+                row.insert(k.to_string(), v.clone());
+            }
+        }
+        for (side, end) in [("head", head), ("tail", tail)] {
+            for (from, to) in [("event_id", "event_id"), ("start", "start"), ("end", "end")] {
+                row.insert(format!("{side}_{to}"), end[from].clone());
+            }
+        }
+        rows.push(Value::Object(row));
+    }
+    serde_json::json!({ "head": { "vars": COLUMNS }, "results": { "bindings": rows } })
 }
 
 #[cfg(test)]
@@ -589,7 +793,39 @@ mod tests {
         names: &Names,
         q: TopologyQuery,
     ) -> Vec<std::collections::HashMap<String, String>> {
-        query_rows(store, &q.sparql(names, "conv-1")).unwrap()
+        view(store, names, q, None)
+    }
+
+    fn view(
+        store: &Store,
+        names: &Names,
+        q: TopologyQuery,
+        window: Option<Window>,
+    ) -> Vec<std::collections::HashMap<String, String>> {
+        view_rows(store, names, "conv-1", q, window).unwrap()
+    }
+
+    #[test]
+    fn a_window_keeps_only_the_rows_of_its_turns() {
+        let (store, names, out) = stored();
+        let second = Some(Window {
+            from_turn: 2,
+            turns: 1,
+        });
+        let turns = view(&store, &names, TopologyQuery::Turns, second);
+        assert_eq!(turns.len(), 1);
+        assert_eq!(turns[0]["event_id"], "t2");
+        let mentions = view(&store, &names, TopologyQuery::Mentions, second);
+        assert_eq!(mentions.len(), out[1].mentions.len());
+        assert!(mentions.iter().all(|m| m["event_id"] == "t2"));
+        let relations = view(&store, &names, TopologyQuery::Relations, second);
+        assert_eq!(relations.len(), out[1].relations.len());
+        assert!(relations.iter().all(|r| r["event_id"] == "t2"));
+        let past_the_end = Some(Window {
+            from_turn: 4,
+            turns: 10,
+        });
+        assert!(view(&store, &names, TopologyQuery::Relations, past_the_end).is_empty());
     }
 
     #[test]
