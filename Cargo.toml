@@ -1,6 +1,6 @@
 [package]
 name = "ravel"
-version = "0.15.2"
+version = "0.16.0"
 edition = "2021"
 description = "Transcript-graph engine: a transcript becomes a graph of meaning. git-lex / Pool sibling."
 license = "Apache-2.0"
@@ -45,3 +45,7 @@ calamus = { git = "https://github.com/repolex-ai/calamus", features = ["turtle"]
 tessera = { git = "https://github.com/repolex-ai/tessera", rev = "1142eb66066624ebfa405b7679b3731e72b8fc4f" }
 # The parsed-query type calamus and oxigraph share; oxigraph picks the 0.4.x.
 spargebra = { version = "0.4.6", features = ["sparql-12"] }
+# The spectral-spo extractor: patterns for finding mentions, and the
+# eigenvalues of a conversation's relation graph.
+regex = "1"
+nalgebra = { version = "0.33", default-features = false, features = ["std"] }

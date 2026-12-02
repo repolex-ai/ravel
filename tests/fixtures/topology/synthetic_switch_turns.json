@@ -1,0 +1,75 @@
+[
+  {
+    "event_id": "turn-0001",
+    "role": "user",
+    "author": "researcher",
+    "text": "Café — let us check how `event-router` writes `audit-ledger` inside the ontology graph, without any setup needed."
+  },
+  {
+    "event_id": "turn-0002",
+    "role": "assistant",
+    "author": "guide-on-model-alpha",
+    "text": "Today `event-router` writes `audit-ledger` directly, and `audit-ledger` stores provenance for each transcript.\n```json\n{\"debug\": \"ignored_inside_fence\", \"url\": \"https://example.org/skip\"}\n```\nSee /opt/services/router/config.yml for the socket."
+  },
+  {
+    "event_id": "turn-0002-tool",
+    "role": "user",
+    "author": "",
+    "text": "Tool stdout: `spurious-tool-node` writes `bogus-hub` and `audit-ledger`."
+  },
+  {
+    "event_id": "turn-0003",
+    "role": "user",
+    "author": "researcher",
+    "text": "Does `query-planner` also read `index-cache`, or how should `schema-validator` check `shacl` rules?"
+  },
+  {
+    "event_id": "turn-0004",
+    "role": "assistant",
+    "author": "guide-on-model-alpha",
+    "text": "`query-planner` reads `index-cache`, while `schema-validator` runs `shacl` checks over `oxigraph`."
+  },
+  {
+    "event_id": "turn-0004-peer",
+    "role": "USER_EXPLICIT",
+    "author": "colleague",
+    "claimed_sender_pane": "w9:p1",
+    "text": "Heads up: `batch-spooler` queues events upstream of `audit-ledger`."
+  },
+  {
+    "event_id": "turn-0005",
+    "role": "user",
+    "author": "researcher",
+    "text": "Wait — `event-router` does not write `audit-ledger` directly; drop that edge and route through `batch-spooler`."
+  },
+  {
+    "event_id": "turn-0006",
+    "role": "assistant",
+    "author": "guide-on-model-beta",
+    "text": "Good catch. `event-router` calls `batch-spooler`, and `batch-spooler` writes `audit-ledger`. What if `batch-spooler` also emits `spectral-probe` signals and `wave-sampler` tracks `imaginary-flux`?"
+  },
+  {
+    "event_id": "turn-0007",
+    "role": "USER_EXPLICIT",
+    "author": "researcher",
+    "text": "Yes! If `spectral-probe` bridges `query-planner` and `wave-sampler` maps `audit-ledger` to `oxigraph`, the whole loop closes cleanly."
+  },
+  {
+    "event_id": "turn-0008",
+    "role": "MODEL",
+    "author": "guide-on-model-beta",
+    "text": "Agreed — `spectral-probe` links `index-cache` to `imaginary-flux`, What happens when `schema-validator` scores `epiplexity` across `transcript` turns?"
+  },
+  {
+    "event_id": "turn-0009",
+    "role": "user",
+    "author": "researcher",
+    "text": "Then `epiplexity` separates `event-router` from `clique` noise and `imaginary-flux` resolves into `oxigraph` provenance!"
+  },
+  {
+    "event_id": "turn-0010-sys",
+    "role": "SYSTEM",
+    "author": "",
+    "text": "System notice: `bogus-hub` checkpoint saved."
+  }
+]

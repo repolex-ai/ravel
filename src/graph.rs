@@ -52,6 +52,9 @@ pub enum GraphKind {
     /// The list of the newest turns. A plain `ravel:NamedGraph`: it is no
     /// transcript, and holds no statement a transcript graph also holds.
     Recent,
+    /// One extractor's findings for one conversation. Reading a transcript
+    /// in again does not clear it.
+    Reader,
 }
 
 impl GraphKind {
@@ -60,6 +63,7 @@ impl GraphKind {
             GraphKind::Transcript => format!("{RAVEL_NS}TranscriptGraph"),
             GraphKind::Memory => format!("{RAVEL_NS}MemoryGraph"),
             GraphKind::Recent => format!("{RAVEL_NS}NamedGraph"),
+            GraphKind::Reader => format!("{RAVEL_NS}ReaderGraph"),
         }
     }
 }
@@ -629,7 +633,7 @@ fn term_value(t: &oxigraph::model::Term) -> String {
     }
 }
 
-fn safe(s: &str) -> String {
+pub(crate) fn safe(s: &str) -> String {
     s.chars()
         .map(|c| {
             if c.is_ascii_alphanumeric() || c == '-' || c == '_' {

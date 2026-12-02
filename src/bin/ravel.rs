@@ -42,6 +42,15 @@ USAGE:
       Bring in a claude.ai data export. Safe to repeat; a newer export adds
       to what is there.
 
+  ravel topology [<soul>] <conversation-id | latest> [--gliner]
+      Measure how one conversation's graph of ideas changed turn by turn,
+      and store the findings beside the transcript (the spectral-spo
+      extractor). Run it again after the conversation grows. Mentions are
+      found by fixed patterns; --gliner asks the GLiNER2 model that Iris
+      serves instead, and needs Iris running. The findings
+      are read back at /ravel/<squad>/<username>/topology/<conversation-id>/
+      turns, mentions, relations or status.
+
   ravel biography [<soul>]
       The soul's life so far: read it at wake. One section per memory
       architecture ravel runs; today that is optmem alone, the story the
@@ -174,6 +183,10 @@ fn main() -> Result<()> {
         ["sync"] => sync(&client, &resolve(&client, None)?, None),
         ["sync", s] => sync(&client, &resolve(&client, Some(s))?, None),
         ["sync", s, dir] => sync(&client, &resolve(&client, Some(s))?, Some(dir)),
+        ["topology", conv] => topology(&client, &resolve(&client, None)?, conv, "pattern"),
+        ["topology", conv, "--gliner"] => topology(&client, &resolve(&client, None)?, conv, "gliner"),
+        ["topology", s, conv] => topology(&client, &resolve(&client, Some(s))?, conv, "pattern"),
+        ["topology", s, conv, "--gliner"] => topology(&client, &resolve(&client, Some(s))?, conv, "gliner"),
         ["import", dir] => import(&client, &resolve(&client, None)?, dir),
         ["import", s, dir] => import(&client, &resolve(&client, Some(s))?, dir),
         ["biography"] => biography(&client, &resolve(&client, None)?),
@@ -621,6 +634,37 @@ fn regex_escape(s: &str) -> String {
             }
         })
         .collect()
+}
+
+fn topology(client: &Client, id: &str, conversation: &str, backend: &str) -> Result<()> {
+    let v = client.post(
+        &format!("/ravel/{id}/topology"),
+        Some(serde_json::json!({ "conversation": conversation, "backend": backend })),
+    )?;
+    println!(
+        "[ravel topology] {id} {}: {} of {} stored turns are authored dialogue ({} assistant, {} human, {} peer)",
+        v["conversation"].as_str().unwrap_or("?"),
+        v["turns"], v["stored_turns"], v["assistant_turns"], v["human_turns"], v["peer_turns"]
+    );
+    println!(
+        "[ravel topology] {} mentions, {} relations ({} retractions), {} statements stored in {} s",
+        v["mentions"], v["relations"], v["retractions"], v["statements"], v["seconds"]
+    );
+    println!(
+        "[ravel topology] true order scores {} times the shuffled order; mention finder: {}, version {}",
+        v["permutation_gate"],
+        v["backend"].as_str().unwrap_or("?"),
+        v["version"].as_str().unwrap_or("?")
+    );
+    if let Some(authors) = v["by_assistant_author"].as_object() {
+        for (author, s) in authors {
+            println!(
+                "[ravel topology]   after {author}: {} pairs, assistant open flux {} on average, next human turn's structural gain {}",
+                s["pairs"], s["mean_assistant_f_open"], s["mean_human_delta_s"]
+            );
+        }
+    }
+    Ok(())
 }
 
 fn import(client: &Client, id: &str, dir: &str) -> Result<()> {

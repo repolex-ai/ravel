@@ -93,6 +93,22 @@ pub fn project_annotations(
 /// persistent-graph arm can retarget these into a per-transcript NAMED graph via
 /// `RdfParser::with_default_graph` — same triples, different graph home.
 pub fn annotation_nt(anns: &[Annotation], transcript_id: &str, names: &Names) -> Result<String> {
+    annotation_nt_with(anns, transcript_id, names, true)
+}
+
+/// The address of the annotation a finding becomes.
+pub fn annotation_iri(ann: &Annotation, transcript_id: &str, names: &Names) -> String {
+    format!("{}Annotation/{}", names.base(), ann_hash(transcript_id, ann))
+}
+
+/// As [`annotation_nt`], with the unasserted claim optional. A finding whose
+/// meaning is carried by a link from its annotation needs no claim of its own.
+pub fn annotation_nt_with(
+    anns: &[Annotation],
+    transcript_id: &str,
+    names: &Names,
+    with_claim: bool,
+) -> Result<String> {
     let mut nt = String::new();
     let base = names.base();
     let partition = names.turn_partition();
@@ -264,6 +280,9 @@ pub fn annotation_nt(anns: &[Annotation], transcript_id: &str, names: &Names) ->
         // turn exhibits X"), never asserted. Subject is the EVENT: reifying a
         // statement about the annotation would restate already-asserted
         // metadata and the belief semantics would protect nothing.
+        if !with_claim {
+            continue;
+        }
         let proposition = format!(
             "<<( {} {} {} )>>",
             iri(&event_iri),

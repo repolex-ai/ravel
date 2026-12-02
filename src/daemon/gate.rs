@@ -59,7 +59,8 @@ pub fn needs<'a>(method: &Method, path: &'a str) -> Needs<'a> {
             Needs::MachineOwner
         }
         (&Method::POST, ["ravel", org, store, "sync"])
-        | (&Method::POST, ["ravel", org, store, "import"]) => Needs::WriteSoul(org, store),
+        | (&Method::POST, ["ravel", org, store, "import"])
+        | (&Method::POST, ["ravel", org, store, "topology"]) => Needs::WriteSoul(org, store),
         _ => Needs::Read,
     }
 }
