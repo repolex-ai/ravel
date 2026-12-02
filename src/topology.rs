@@ -648,55 +648,184 @@ fn hop_distance(adj: &Adjacency, src: &str, dst: &str) -> usize {
     999
 }
 
-/// Graphs up to this many entities are solved at every turn; larger ones at
-/// every fourth turn and the last.
-const EVERY_TURN_LIMIT: usize = 160;
+/// A connected component up to this many entities is solved exactly.
+const DENSE_COMPONENT_LIMIT: usize = 96;
+/// Vectors carried by the approximate solve of a larger component.
+const SUBSPACE_BLOCK: usize = 16;
 /// Modes kept for the phase angle between two entities.
 const PHASE_MODES: usize = 12;
-/// An eigenvalue at or below this belongs to a connected component, not to
-/// the graph's shape, and is left out.
+/// An eigenvalue at or below this is the component's constant mode, which
+/// says nothing about its shape, and is left out.
 const TRIVIAL_EIGENVALUE: f64 = 1e-7;
+const GOLDEN_RATIO_CONJUGATE: f64 = 0.6180339887498949;
 
-/// The smallest eigenvalues of the symmetric normalized Laplacian, ascending
-/// and held to 0..=2, with each entity's coordinates in those modes.
-fn laplacian_modes(adj: &Adjacency) -> (HashMap<&str, usize>, Vec<f64>, Vec<Vec<f64>>) {
-    let nodes: Vec<&str> = adj.keys().map(String::as_str).collect();
-    let n = nodes.len();
-    let index: HashMap<&str, usize> = nodes.iter().enumerate().map(|(i, u)| (*u, i)).collect();
-    if n < 2 {
-        return (index, vec![0.0; n], vec![Vec::new(); n]);
+/// The low modes of one connected component.
+struct Spectrum {
+    /// Each entity's row in `coords`.
+    index: HashMap<String, usize>,
+    /// Eigenvalues above the trivial one, ascending, at most `PHASE_MODES`.
+    values: Vec<f64>,
+    /// Each entity's coordinates in those modes.
+    coords: Vec<Vec<f64>>,
+}
+
+/// Eigenvalues ascending, held to 0..=2, with the matching eigenvectors as
+/// columns of the returned matrix.
+fn symmetric_eigen(m: nalgebra::DMatrix<f64>) -> (Vec<f64>, nalgebra::DMatrix<f64>) {
+    let n = m.nrows();
+    let eig = nalgebra::SymmetricEigen::new(m);
+    let mut order: Vec<usize> = (0..n).collect();
+    order.sort_by(|x, y| eig.eigenvalues[*x].total_cmp(&eig.eigenvalues[*y]));
+    let values = order.iter().map(|k| eig.eigenvalues[*k].clamp(0.0, 2.0)).collect();
+    let vectors = nalgebra::DMatrix::from_fn(n, n, |i, j| eig.eigenvectors[(i, order[j])]);
+    (values, vectors)
+}
+
+type Columns = Vec<Vec<f64>>;
+
+fn dot(a: &[f64], b: &[f64]) -> f64 {
+    a.iter().zip(b).map(|(x, y)| x * y).sum()
+}
+
+fn subtract_along(v: &mut [f64], direction: &[f64]) {
+    let c = dot(direction, v);
+    v.iter_mut().zip(direction).for_each(|(x, d)| *x -= d * c);
+}
+
+/// Orthonormal columns spanning the input's, with the constant mode `z0`
+/// removed. A column with nothing left is dropped.
+fn orthonormalize(columns: &Columns, z0: &[f64]) -> Columns {
+    let mut kept: Columns = Vec::with_capacity(columns.len());
+    for column in columns {
+        let mut v = column.clone();
+        for _ in 0..2 {
+            subtract_along(&mut v, z0);
+            for q in &kept {
+                subtract_along(&mut v, q);
+            }
+        }
+        let norm = dot(&v, &v).sqrt();
+        if norm > 1e-10 {
+            v.iter_mut().for_each(|x| *x /= norm);
+            kept.push(v);
+        }
     }
-    let mut a = nalgebra::DMatrix::<f64>::zeros(n, n);
-    for (u, nbrs) in adj {
-        for (v, w) in nbrs {
+    kept
+}
+
+/// The normalized Laplacian of one component, as its off-diagonal entries.
+struct Laplacian {
+    rows: Vec<usize>,
+    cols: Vec<usize>,
+    weights: Vec<f64>,
+}
+
+impl Laplacian {
+    fn apply(&self, x: &[f64]) -> Vec<f64> {
+        let mut out = x.to_vec();
+        for ((r, c), w) in self.rows.iter().zip(&self.cols).zip(&self.weights) {
+            out[*r] -= w * x[*c];
+        }
+        out
+    }
+
+    /// Strengthen the modes below `low_cut` and weaken those above it.
+    fn chebyshev(&self, q: &Columns, z0: &[f64], degree: usize, low_cut: f64) -> Columns {
+        let center = 0.5 * (2.0 + low_cut);
+        let radius = 0.5 * (2.0 - low_cut);
+        let filtered = q
+            .iter()
+            .map(|column| {
+                let mut previous = column.clone();
+                let lq = self.apply(column);
+                let mut current: Vec<f64> =
+                    column.iter().zip(&lq).map(|(x, l)| (center * x - l) / radius).collect();
+                subtract_along(&mut current, z0);
+                for _ in 2..=degree {
+                    let lt = self.apply(&current);
+                    let mut next: Vec<f64> = (0..current.len())
+                        .map(|i| (2.0 / radius) * (center * current[i] - lt[i]) - previous[i])
+                        .collect();
+                    subtract_along(&mut next, z0);
+                    previous = std::mem::replace(&mut current, next);
+                }
+                current
+            })
+            .collect();
+        orthonormalize(&filtered, z0)
+    }
+}
+
+/// The low modes of one connected component of the graph. A small component
+/// is solved exactly. A large one is solved within a fixed block of vectors,
+/// started from a fixed pattern and sharpened by three filter passes, so the
+/// same graph always gives the same answer.
+fn solve_component(nodes: &BTreeSet<String>, adj: &Adjacency) -> Spectrum {
+    let m = nodes.len();
+    let index: HashMap<String, usize> = nodes.iter().enumerate().map(|(i, u)| (u.clone(), i)).collect();
+    if m < 2 {
+        return Spectrum { index, values: Vec::new(), coords: vec![Vec::new(); m] };
+    }
+    let (mut rows, mut cols, mut weights) = (Vec::new(), Vec::new(), Vec::new());
+    let mut deg = vec![0.0f64; m];
+    for u in nodes {
+        for (v, w) in &adj[u] {
             if u != v {
-                a[(index[u.as_str()], index[v.as_str()])] += *w;
+                if let Some(iv) = index.get(v) {
+                    rows.push(index[u]);
+                    cols.push(*iv);
+                    weights.push(*w);
+                    deg[index[u]] += *w;
+                }
             }
         }
     }
-    let inv_sqrt: Vec<f64> = (0..n)
-        .map(|i| {
-            let deg: f64 = a.row(i).sum();
-            if deg > 0.0 { 1.0 / deg.max(1e-12).sqrt() } else { 0.0 }
-        })
-        .collect();
-    let mut lap = nalgebra::DMatrix::<f64>::identity(n, n);
-    for i in 0..n {
-        for j in 0..n {
-            lap[(i, j)] -= inv_sqrt[i] * a[(i, j)] * inv_sqrt[j];
-        }
+    let inv_sqrt: Vec<f64> =
+        deg.iter().map(|d| if *d > 0.0 { 1.0 / d.max(1e-12).sqrt() } else { 0.0 }).collect();
+    for (w, (r, c)) in weights.iter_mut().zip(rows.iter().zip(&cols)) {
+        *w *= inv_sqrt[*r] * inv_sqrt[*c];
     }
-    let lap = (&lap + lap.transpose()) * 0.5;
-    let eig = nalgebra::SymmetricEigen::new(lap);
-    let mut by_value: Vec<usize> = (0..n).collect();
-    by_value.sort_by(|x, y| eig.eigenvalues[*x].total_cmp(&eig.eigenvalues[*y]));
-    let kept = if n <= EVERY_TURN_LIMIT { (PHASE_MODES + 4).min(n) } else { (PHASE_MODES + 4).min(n - 2) };
-    by_value.truncate(kept);
-    let values = by_value.iter().map(|k| eig.eigenvalues[*k].clamp(0.0, 2.0)).collect();
-    let coords = (0..n)
-        .map(|i| by_value.iter().map(|k| eig.eigenvectors[(i, *k)]).collect())
+    let keep = |values: Vec<f64>, vector: &dyn Fn(usize, usize) -> f64| {
+        let modes: Vec<usize> = (0..values.len())
+            .filter(|k| values[*k] > TRIVIAL_EIGENVALUE)
+            .take(PHASE_MODES)
+            .collect();
+        (
+            modes.iter().map(|k| values[*k]).collect::<Vec<f64>>(),
+            (0..m).map(|i| modes.iter().map(|k| vector(i, *k)).collect()).collect::<Vec<Vec<f64>>>(),
+        )
+    };
+
+    if m <= DENSE_COMPONENT_LIMIT {
+        let mut lap = nalgebra::DMatrix::<f64>::identity(m, m);
+        for ((r, c), w) in rows.iter().zip(&cols).zip(&weights) {
+            lap[(*r, *c)] -= w;
+        }
+        let lap = (&lap + lap.transpose()) * 0.5;
+        let (values, vectors) = symmetric_eigen(lap);
+        let (values, coords) = keep(values, &|i, k| vectors[(i, k)]);
+        return Spectrum { index, values, coords };
+    }
+
+    let lap = Laplacian { rows, cols, weights };
+    let mut z0: Vec<f64> = deg.iter().map(|d| d.sqrt()).collect();
+    let norm = dot(&z0, &z0).sqrt();
+    z0.iter_mut().for_each(|x| *x /= norm);
+    let block = SUBSPACE_BLOCK.min(m - 1);
+    let start: Columns = (1..=block)
+        .map(|j| (1..=m).map(|i| (i as f64 * j as f64 * GOLDEN_RATIO_CONJUGATE).sin()).collect())
         .collect();
-    (index, values, coords)
+    let mut q = orthonormalize(&start, &z0);
+    for (degree, low_cut) in [(10, 0.35), (12, 0.12), (12, 0.12)] {
+        q = lap.chebyshev(&q, &z0, degree, low_cut);
+    }
+    let lq: Columns = q.iter().map(|column| lap.apply(column)).collect();
+    let k = q.len();
+    let projected = nalgebra::DMatrix::from_fn(k, k, |a, b| 0.5 * (dot(&q[a], &lq[b]) + dot(&q[b], &lq[a])));
+    let (values, rotation) = symmetric_eigen(projected);
+    let (values, coords) =
+        keep(values, &|i, mode| (0..k).map(|c| q[c][i] * rotation[(c, mode)]).sum());
+    Spectrum { index, values, coords }
 }
 
 /// The whole-turn label, decided from the turn's scores alone.
@@ -732,6 +861,10 @@ pub fn run_trajectory(
     let mut volatility: HashMap<String, f64> = HashMap::new();
     let mut active: HashMap<(String, String), ClaimRef> = HashMap::new();
     let mut adj: Adjacency = BTreeMap::new();
+    // each entity's component, named by the component's smallest entity,
+    // and each component's solved modes
+    let mut component_of: HashMap<String, String> = HashMap::new();
+    let mut solved: BTreeMap<String, Spectrum> = BTreeMap::new();
     let mut results = Vec::with_capacity(turns.len());
     let pair_key = |u: &str, v: &str| {
         if u <= v { (u.to_string(), v.to_string()) } else { (v.to_string(), u.to_string()) }
@@ -756,6 +889,7 @@ pub fn run_trajectory(
 
         let (mut bridges, mut clique_edges, mut span_bits) = (0usize, 0usize, 0.0f64);
         let mut relations: Vec<Relation> = Vec::new();
+        let mut touched: BTreeSet<String> = BTreeSet::new();
         for e in &ext.assertions {
             let before = hop_distance(&adj, &e.u, &e.v);
             let origin_u = first_seen.get(&e.u).copied().unwrap_or(t);
@@ -773,6 +907,7 @@ pub fn run_trajectory(
             }
             *adj.entry(e.u.clone()).or_default().entry(e.v.clone()).or_default() += 1.0;
             *adj.entry(e.v.clone()).or_default().entry(e.u.clone()).or_default() += 1.0;
+            touched.extend([e.u.clone(), e.v.clone()]);
 
             let polarity = if e.question { "question" } else { "assert" };
             if polarity == "assert" {
@@ -813,6 +948,7 @@ pub fn run_trajectory(
             // negative wording about a pair nothing has asserted withdraws nothing
             let Some(prior) = active.remove(&pair_key(&r.u, &r.v)) else { continue };
             retracted += 1;
+            touched.extend([r.u.clone(), r.v.clone()]);
             for (a, b) in [(&r.u, &r.v), (&r.v, &r.u)] {
                 if let Some(nbrs) = adj.get_mut(a) {
                     nbrs.remove(b);
@@ -850,26 +986,60 @@ pub fn run_trajectory(
         }
 
         let (mut fiedler, mut flux) = (0.0f64, 0.0f64);
-        if with_spectrum && (adj.len() <= EVERY_TURN_LIMIT || t % 4 == 0 || t == turns.len()) {
-            let (index, values, coords) = laplacian_modes(&adj);
-            let modes: Vec<usize> = (0..values.len()).filter(|k| values[*k] > TRIVIAL_EIGENVALUE).collect();
-            if let Some(k) = modes.first() {
-                fiedler = values[*k];
+        if with_spectrum {
+            // every component an edge was added to or taken from is found
+            // again and solved again; the rest keep their solved modes
+            if !touched.is_empty() {
+                let stale: HashSet<&String> = touched.iter().filter_map(|u| component_of.get(u)).collect();
+                let mut recheck = touched.clone();
+                recheck.extend(component_of.iter().filter(|(_, root)| stale.contains(root)).map(|(u, _)| u.clone()));
+                let stale: Vec<String> = stale.into_iter().cloned().collect();
+                for root in &stale {
+                    solved.remove(root);
+                }
+                component_of.retain(|_, root| !stale.contains(root));
+                let mut visited: HashSet<String> = HashSet::new();
+                for start in &recheck {
+                    if visited.contains(start) {
+                        continue;
+                    }
+                    if !adj.contains_key(start) {
+                        component_of.remove(start);
+                        continue;
+                    }
+                    let mut component: BTreeSet<String> = BTreeSet::from([start.clone()]);
+                    let mut queue: VecDeque<&String> = VecDeque::from([start]);
+                    while let Some(cur) = queue.pop_front() {
+                        for next in adj[cur].keys() {
+                            if component.insert(next.clone()) {
+                                queue.push_back(next);
+                            }
+                        }
+                    }
+                    let root = component.first().expect("a component holds its start").clone();
+                    for u in &component {
+                        component_of.insert(u.clone(), root.clone());
+                    }
+                    solved.insert(root, solve_component(&component, &adj));
+                    visited.extend(component);
+                }
             }
-            let modes = &modes[..modes.len().min(PHASE_MODES)];
+            // the largest component speaks for the graph; of equals, the one
+            // whose name sorts last
+            if let Some(primary) = solved.iter().max_by_key(|(root, s)| (s.index.len(), *root)).map(|(_, s)| s) {
+                fiedler = primary.values.first().copied().unwrap_or(0.0);
+            }
             for e in &ext.assertions {
-                let (Some(iu), Some(iv)) = (index.get(e.u.as_str()), index.get(e.v.as_str())) else {
+                let (Some(root), Some(other)) = (component_of.get(&e.u), component_of.get(&e.v)) else {
                     continue;
                 };
-                let tu: Vec<f64> = modes.iter().map(|k| coords[*iu][*k]).collect();
-                let tv: Vec<f64> = modes.iter().map(|k| coords[*iv][*k]).collect();
-                let norm = |x: &[f64]| x.iter().map(|a| a * a).sum::<f64>().sqrt();
-                let (nu, nv) = (norm(&tu), norm(&tv));
-                if modes.is_empty() || nu <= 1e-9 || nv <= 1e-9 {
+                let Some(spectrum) = solved.get(root).filter(|_| root == other) else { continue };
+                let (tu, tv) = (&spectrum.coords[spectrum.index[&e.u]], &spectrum.coords[spectrum.index[&e.v]]);
+                let (nu, nv) = (dot(tu, tu).sqrt(), dot(tv, tv).sqrt());
+                if tu.is_empty() || nu <= 1e-9 || nv <= 1e-9 {
                     continue;
                 }
-                let dot: f64 = tu.iter().zip(&tv).map(|(a, b)| a * b).sum();
-                let cos = (dot / (nu * nv)).clamp(-1.0, 1.0);
+                let cos = (dot(tu, tv) / (nu * nv)).clamp(-1.0, 1.0);
                 let sin = (1.0 - cos * cos).max(0.0).sqrt();
                 let anchor = |u: &str| ((degree(&adj, u) as f64).ln_1p() / 2.5 + 0.2).min(1.0);
                 let open = |u: &str| volatility.get(u).copied().unwrap_or(0.5);
@@ -900,6 +1070,101 @@ pub fn run_trajectory(
         });
     }
     results
+}
+
+/// How strongly the human's turns build on the assistant turns just before
+/// them: each such pair counts the human turn's `delta_s`, weighted by the
+/// entities the two turns share.
+fn dyadic_score(trajectory: &[TurnTopology]) -> f64 {
+    let nodes = |r: &TurnTopology| r.mentions.iter().map(|m| m.node.clone()).collect::<BTreeSet<String>>();
+    trajectory
+        .windows(2)
+        .filter(|w| w[0].role == "assistant" && w[1].role == "user")
+        .map(|w| w[1].delta_s * (0.25 + nodes(&w[0]).intersection(&nodes(&w[1])).count() as f64))
+        .sum()
+}
+
+/// One step of the SplitMix64 generator: the next state and its output.
+fn splitmix64(state: u64) -> (u64, u64) {
+    let state = state.wrapping_add(0x9E37_79B9_7F4A_7C15);
+    let mut z = state;
+    z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+    z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+    (state, z ^ (z >> 31))
+}
+
+/// The dyadic score of the turns in their true order, over its mean across
+/// `shuffles` seeded reorderings of the same turns. Well above 1 means the
+/// score depends on the order the conversation happened in.
+pub fn permutation_gate(
+    turns: &[TurnText],
+    extracted: &[Extracted],
+    forward: &[TurnTopology],
+    shuffles: usize,
+    seed: u64,
+) -> f64 {
+    let mut state = seed;
+    let mut total = 0.0;
+    for _ in 0..shuffles {
+        let mut order: Vec<usize> = (0..turns.len()).collect();
+        for i in (1..order.len()).rev() {
+            let (next, random) = splitmix64(state);
+            state = next;
+            order.swap(i, (random % (i as u64 + 1)) as usize);
+        }
+        let shuffled_turns: Vec<TurnText> = order.iter().map(|i| turns[*i].clone()).collect();
+        let shuffled_found: Vec<Extracted> = order.iter().map(|i| extracted[*i].clone()).collect();
+        total += dyadic_score(&run_trajectory(&shuffled_turns, &shuffled_found, false));
+    }
+    let mean = total / shuffles.max(1) as f64;
+    round3(dyadic_score(forward) / mean.max(1e-6))
+}
+
+/// What followed one assistant author's turns, over a conversation.
+#[derive(Debug, Clone, PartialEq)]
+pub struct AuthorSummary {
+    /// Assistant turns of this author that a human turn followed.
+    pub pairs: usize,
+    pub mean_assistant_f_open: f64,
+    pub mean_human_delta_s: f64,
+    pub human_retractions: usize,
+}
+
+/// Group each assistant-then-human pair of turns by the assistant's author.
+/// Consecutive turns of one role and author count as one turn.
+pub fn summarize_by_author(trajectory: &[TurnTopology]) -> BTreeMap<String, AuthorSummary> {
+    // (role, author, delta_s, f_open, retractions)
+    let mut merged: Vec<(&str, &str, f64, f64, usize)> = Vec::new();
+    for r in trajectory {
+        match merged.last_mut() {
+            Some(last) if last.0 == r.role && last.1 == r.author => {
+                last.2 = round3(last.2 + r.delta_s);
+                last.3 = round3(last.3 + r.f_open);
+                last.4 += r.retractions;
+            }
+            _ => merged.push((&r.role, &r.author, r.delta_s, r.f_open, r.retractions)),
+        }
+    }
+    let mut grouped: BTreeMap<String, Vec<(f64, f64, usize)>> = BTreeMap::new();
+    for w in merged.windows(2) {
+        if w[0].0 == "assistant" && w[1].0 == "user" {
+            let author = if w[0].1.is_empty() { "unknown" } else { w[0].1 };
+            grouped.entry(author.to_string()).or_default().push((w[0].3, w[1].2, w[1].4));
+        }
+    }
+    grouped
+        .into_iter()
+        .map(|(author, pairs)| {
+            let n = pairs.len() as f64;
+            let summary = AuthorSummary {
+                pairs: pairs.len(),
+                mean_assistant_f_open: round3(pairs.iter().map(|p| p.0).sum::<f64>() / n),
+                mean_human_delta_s: round3(pairs.iter().map(|p| p.1).sum::<f64>() / n),
+                human_retractions: pairs.iter().map(|p| p.2).sum(),
+            };
+            (author, summary)
+        })
+        .collect()
 }
 
 /// The findings as one JSON object per mention, relation and turn, in the

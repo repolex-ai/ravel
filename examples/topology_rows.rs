@@ -3,14 +3,21 @@
 //!
 //!     cargo run --release --example topology_rows -- turns.json > rows.jsonl
 
-use ravel::topology::{extract_pattern, finding_rows, run_trajectory, turns_from_json};
+use ravel::topology::{
+    extract_pattern, finding_rows, permutation_gate, run_trajectory, summarize_by_author, turns_from_json,
+};
 
 fn main() -> anyhow::Result<()> {
     let path = std::env::args().nth(1).ok_or_else(|| anyhow::anyhow!("usage: topology_rows <turns.json>"))?;
     let turns = turns_from_json(&std::fs::read_to_string(path)?)?;
     let found: Vec<_> = turns.iter().map(|t| extract_pattern(&t.text)).collect();
-    for row in finding_rows(&run_trajectory(&turns, &found, true))? {
+    let trajectory = run_trajectory(&turns, &found, true);
+    for row in finding_rows(&trajectory)? {
         println!("{row}");
+    }
+    eprintln!("permutation gate: {}", permutation_gate(&turns, &found, &trajectory, 5, 42));
+    for (author, s) in summarize_by_author(&trajectory) {
+        eprintln!("{author}: {s:?}");
     }
     Ok(())
 }
