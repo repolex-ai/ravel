@@ -8,12 +8,20 @@ fn main() -> anyhow::Result<()> {
     use ravel::topology_store::MentionFinder;
     let (repo, conversation, finder) = match args.as_slice() {
         [_, repo, conversation] => (repo, conversation, MentionFinder::Pattern),
-        [_, repo, conversation, g] if g == "gliner" => {
-            (repo, conversation, MentionFinder::Gliner(ravel::topology::DEFAULT_IRIS_URL.to_string()))
-        }
-        _ => anyhow::bail!("usage: topology_measure <soul-folder> <conversation-id | latest> [gliner]"),
+        [_, repo, conversation, g] if g == "gliner" => (
+            repo,
+            conversation,
+            MentionFinder::Gliner(ravel::topology::DEFAULT_IRIS_URL.to_string()),
+        ),
+        _ => anyhow::bail!(
+            "usage: topology_measure <soul-folder> <conversation-id | latest> [gliner]"
+        ),
     };
-    let v = ravel::topology_store::measure_conversation(std::path::Path::new(repo), conversation, &finder)?;
+    let v = ravel::topology_store::measure_conversation(
+        std::path::Path::new(repo),
+        conversation,
+        &finder,
+    )?;
     println!("{}", serde_json::to_string_pretty(&v)?);
     Ok(())
 }

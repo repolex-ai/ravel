@@ -69,11 +69,21 @@ fn entity_iri(names: &Names, node: &str) -> String {
 /// its conversation.
 fn relation_iri(names: &Names, conversation_id: &str, c: &ClaimRef) -> String {
     let mut h = Sha256::new();
-    for part in [conversation_id, &c.event_id, &c.subj, &c.pred, &c.obj, c.polarity] {
+    for part in [
+        conversation_id,
+        &c.event_id,
+        &c.subj,
+        &c.pred,
+        &c.obj,
+        c.polarity,
+    ] {
         h.update(part.as_bytes());
         h.update([0]);
     }
-    let hex: String = h.finalize()[..12].iter().map(|b| format!("{b:02x}")).collect();
+    let hex: String = h.finalize()[..12]
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect();
     format!("{}relation/{hex}", reader_base(names))
 }
 
@@ -158,8 +168,16 @@ pub fn topology_nt(
             let entity = entity_iri(names, &m.node);
             if entities.insert(&m.node) {
                 nt.push_str(&format!("<{entity}> {a} {} .\n", ravel("Entity")));
-                nt.push_str(&format!("<{entity}> {} {} .\n", ravel("entityId"), lit(&m.node)));
-                nt.push_str(&format!("<{entity}> {} {} .\n", ravel("readerName"), lit(READER_NAME)));
+                nt.push_str(&format!(
+                    "<{entity}> {} {} .\n",
+                    ravel("entityId"),
+                    lit(&m.node)
+                ));
+                nt.push_str(&format!(
+                    "<{entity}> {} {} .\n",
+                    ravel("readerName"),
+                    lit(READER_NAME)
+                ));
             }
             nt.push_str(&format!("<{ann_iri}> {} <{entity}> .\n", ravel("mentions")));
             at.insert((m.start, m.end), ann_iri);
@@ -181,8 +199,10 @@ pub fn topology_nt(
                 continue;
             }
             let (head, tail) = (
-                at.get(&rel.head_span).context("a relation's subject is not a mention of its turn")?,
-                at.get(&rel.tail_span).context("a relation's object is not a mention of its turn")?,
+                at.get(&rel.head_span)
+                    .context("a relation's subject is not a mention of its turn")?,
+                at.get(&rel.tail_span)
+                    .context("a relation's object is not a mention of its turn")?,
             );
             let predicate = format!("{}pred/{}", reader_base(names), segment(&rel.pred));
             let mut say = |p: String, o: String| nt.push_str(&format!("<{claim}> {p} {o} .\n"));
@@ -201,16 +221,27 @@ pub fn topology_nt(
             say(format!("<{PROV}wasDerivedFrom>"), format!("<{tail}>"));
             say(ravel("detectorName"), lit(READER_NAME));
             say(ravel("sig_channel"), lit(rel.channel));
-            say(ravel("sig_span_turns"), format!("\"{}\"^^<{XSD}integer>", rel.span_turns));
+            say(
+                ravel("sig_span_turns"),
+                format!("\"{}\"^^<{XSD}integer>", rel.span_turns),
+            );
             if let Some(score) = rel.score {
                 say(ravel("sig_score"), format!("\"{score}\"^^<{XSD}decimal>"));
             }
             if let Some(prior) = &rel.supersedes {
-                say(ravel("supersedes"), format!("<{}>", relation_iri(names, conversation_id, prior)));
+                say(
+                    ravel("supersedes"),
+                    format!("<{}>", relation_iri(names, conversation_id, prior)),
+                );
             }
         }
     }
-    nt.push_str(&annotation_nt_with(&mentions, conversation_id, names, false)?);
+    nt.push_str(&annotation_nt_with(
+        &mentions,
+        conversation_id,
+        names,
+        false,
+    )?);
     nt.push_str(&annotation_nt_with(&labels, conversation_id, names, true)?);
     Ok(nt)
 }
@@ -226,7 +257,8 @@ pub fn store_topology(
     trajectory: &[TurnTopology],
     backend: &str,
 ) -> Result<usize> {
-    let graph = NamedNode::new(reader_graph_iri(names, conversation_id)).context("reader graph IRI")?;
+    let graph =
+        NamedNode::new(reader_graph_iri(names, conversation_id)).context("reader graph IRI")?;
     let nt = topology_nt(turns, trajectory, conversation_id, names)?;
     drop_graph(store, &graph)?;
     let parser = RdfParser::from_format(RdfFormat::NTriples).with_default_graph(graph.clone());
@@ -277,7 +309,10 @@ fn newest_conversation(store: &Store, names: &Names) -> Result<String> {
              GROUP BY ?g ORDER BY DESC(?last) LIMIT 1"
         ),
     )?;
-    let graph = rows.first().and_then(|r| r.get("g")).context("this soul's store holds no conversation")?;
+    let graph = rows
+        .first()
+        .and_then(|r| r.get("g"))
+        .context("this soul's store holds no conversation")?;
     Ok(graph.trim_start_matches(&names.graph_prefix()).to_string())
 }
 
@@ -294,7 +329,9 @@ fn conversation_turns(store: &Store, names: &Names, conversation_id: &str) -> Re
         ),
     )?;
     let partition = names.turn_partition();
-    let field = |r: &std::collections::HashMap<String, String>, k: &str| r.get(k).cloned().unwrap_or_default();
+    let field = |r: &std::collections::HashMap<String, String>, k: &str| {
+        r.get(k).cloned().unwrap_or_default()
+    };
     let mut turns: Vec<(i64, RawTurn)> = rows
         .iter()
         .map(|r| {
@@ -346,7 +383,8 @@ pub fn measure_conversation(
     finder: &MentionFinder,
 ) -> Result<serde_json::Value> {
     use crate::topology::{
-        extract_pattern, filter_and_classify, permutation_gate, run_trajectory, summarize_by_author, Speaker,
+        extract_pattern, filter_and_classify, permutation_gate, run_trajectory,
+        summarize_by_author, Speaker,
     };
     let dir = repo.join(crate::sync::STORE_SUBDIR);
     let _alone = crate::graph::writing(&dir);
@@ -432,11 +470,18 @@ impl TopologyQuery {
 
     /// The query a route names by its last word.
     pub fn named(which: &str) -> Option<TopologyQuery> {
-        TopologyQuery::all().into_iter().find(|q| q.name().ends_with(&format!("-{which}")))
+        TopologyQuery::all()
+            .into_iter()
+            .find(|q| q.name().ends_with(&format!("-{which}")))
     }
 
     pub fn all() -> [TopologyQuery; 4] {
-        [TopologyQuery::Turns, TopologyQuery::Mentions, TopologyQuery::Relations, TopologyQuery::Status]
+        [
+            TopologyQuery::Turns,
+            TopologyQuery::Mentions,
+            TopologyQuery::Relations,
+            TopologyQuery::Status,
+        ]
     }
 
     /// The SPARQL text for one conversation of one soul.
@@ -539,7 +584,11 @@ mod tests {
         (store, names, out)
     }
 
-    fn rows(store: &Store, names: &Names, q: TopologyQuery) -> Vec<std::collections::HashMap<String, String>> {
+    fn rows(
+        store: &Store,
+        names: &Names,
+        q: TopologyQuery,
+    ) -> Vec<std::collections::HashMap<String, String>> {
         query_rows(store, &q.sparql(names, "conv-1")).unwrap()
     }
 
@@ -559,20 +608,41 @@ mod tests {
     fn every_mention_comes_back_with_its_span() {
         let (store, names, out) = stored();
         let got = rows(&store, &names, TopologyQuery::Mentions);
-        assert_eq!(got.len(), out.iter().map(|r| r.mentions.len()).sum::<usize>());
+        assert_eq!(
+            got.len(),
+            out.iter().map(|r| r.mentions.len()).sum::<usize>()
+        );
         let first = &got[0];
-        assert_eq!((first["event_id"].as_str(), first["canonical"].as_str()), ("t1", "event-router"));
-        assert_eq!((first["start"].as_str(), first["end"].as_str()), ("4", "18"));
+        assert_eq!(
+            (first["event_id"].as_str(), first["canonical"].as_str()),
+            ("t1", "event-router")
+        );
+        assert_eq!(
+            (first["start"].as_str(), first["end"].as_str()),
+            ("4", "18")
+        );
     }
 
     #[test]
     fn a_retraction_comes_back_naming_what_it_withdraws() {
         let (store, names, out) = stored();
         let got = rows(&store, &names, TopologyQuery::Relations);
-        assert_eq!(got.len(), out.iter().map(|r| r.relations.len()).sum::<usize>());
+        assert_eq!(
+            got.len(),
+            out.iter().map(|r| r.relations.len()).sum::<usize>()
+        );
         let asserted = got.iter().find(|r| r["event_id"] == "t1").unwrap();
-        assert_eq!((asserted["subj"].as_str(), asserted["pred"].as_str()), ("event-router", "writes"));
-        assert_eq!((asserted["head_start"].as_str(), asserted["tail_start"].as_str()), ("4", "26"));
+        assert_eq!(
+            (asserted["subj"].as_str(), asserted["pred"].as_str()),
+            ("event-router", "writes")
+        );
+        assert_eq!(
+            (
+                asserted["head_start"].as_str(),
+                asserted["tail_start"].as_str()
+            ),
+            ("4", "26")
+        );
         let withdrawn = got.iter().find(|r| r["polarity"] == "retract").unwrap();
         assert_eq!(withdrawn["supersedes_event_id"], "t1");
         assert_eq!(withdrawn["supersedes_pred"], "writes");

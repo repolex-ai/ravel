@@ -154,7 +154,7 @@ jobs:
           fi
 
           got=$(sed -E 's/^ERROR +property ([A-Za-z]+):.*/\1/' /tmp/domainless | sort -u)
-          want=$(printf '%s\n' atTurn detectionType detectorName exhibits readerName textOrigin | sort)
+          want=$(printf '%s\n' atTurn detectionType detectorName exhibits mentions readerName textOrigin | sort)
 
           if [ "$got" != "$want" ]; then
             echo "::error::the set of domain-free properties changed."
@@ -163,7 +163,7 @@ jobs:
             diff <(echo "$want") <(echo "$got") || true
             exit 1
           fi
-          echo "ontology matches the known baseline: 6 graph-only properties, no other errors"
+          echo "ontology matches the known baseline: 7 graph-only properties, no other errors"
 
   kit-mirror:
     name: ravel.ttl mirrored to git-lex-kit-ravel

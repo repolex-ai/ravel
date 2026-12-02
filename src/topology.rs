@@ -38,20 +38,32 @@ const NEGATION_TOKENS: &[&str] = &[
 ];
 
 /// Line openings that mark a line as pasted or tool output, not prose.
-const PASTED_LINE_PREFIXES: &[&str] =
-    &[">", "|", "Created At:", "Completed At:", "Command exited"];
+const PASTED_LINE_PREFIXES: &[&str] = &[">", "|", "Created At:", "Completed At:", "Command exited"];
 
 /// The entity types asked of the model, in the order their results are read.
 pub const ENTITY_TYPES: &[(&str, &str)] = &[
-    ("system_or_service", "software tool, daemon, service, CLI, repository, or library"),
-    ("ontology_term", "ontology class, property, namespace, query language, or data format"),
-    ("concept", "technical concept, algorithm, metric, architecture, or design pattern"),
+    (
+        "system_or_service",
+        "software tool, daemon, service, CLI, repository, or library",
+    ),
+    (
+        "ontology_term",
+        "ontology class, property, namespace, query language, or data format",
+    ),
+    (
+        "concept",
+        "technical concept, algorithm, metric, architecture, or design pattern",
+    ),
     ("model_or_agent", "AI model, substrate, or named agent"),
 ];
 
 /// The relation names asked of the model, in the order their results are read.
-pub const RELATION_NAMES: &[&str] =
-    &["uses_or_calls", "defines_or_models", "connects_or_maps_to", "replaces_or_removes"];
+pub const RELATION_NAMES: &[&str] = &[
+    "uses_or_calls",
+    "defines_or_models",
+    "connects_or_maps_to",
+    "replaces_or_removes",
+];
 
 /// The one relation name that withdraws by its own meaning.
 const RETRACTING_RELATION: &str = "replaces_or_removes";
@@ -110,7 +122,10 @@ fn verb_re() -> &'static Regex {
 
 fn polite_negation_re() -> &'static Regex {
     static C: OnceLock<Regex> = OnceLock::new();
-    re(&C, r"(?i)\b(no worries|no problem|no need|not bad|no kidding)\b")
+    re(
+        &C,
+        r"(?i)\b(no worries|no problem|no need|not bad|no kidding)\b",
+    )
 }
 
 fn sentence_re() -> &'static Regex {
@@ -132,7 +147,15 @@ fn is_space(c: char) -> bool {
 fn is_line_break(c: char) -> bool {
     matches!(
         c,
-        '\n' | '\r' | '\u{0b}' | '\u{0c}' | '\u{1c}' | '\u{1d}' | '\u{1e}' | '\u{85}' | '\u{2028}' | '\u{2029}'
+        '\n' | '\r'
+            | '\u{0b}'
+            | '\u{0c}'
+            | '\u{1c}'
+            | '\u{1d}'
+            | '\u{1e}'
+            | '\u{85}'
+            | '\u{2028}'
+            | '\u{2029}'
     )
 }
 
@@ -153,7 +176,9 @@ impl Index {
         self.starts.len() - 1
     }
     fn cp(&self, byte: usize) -> usize {
-        self.starts.binary_search(&byte).expect("a match ends on a code point boundary")
+        self.starts
+            .binary_search(&byte)
+            .expect("a match ends on a code point boundary")
     }
     fn slice<'a>(&self, s: &'a str, start: usize, end: usize) -> &'a str {
         &s[self.starts[start]..self.starts[end]]
@@ -181,14 +206,19 @@ fn blank(s: &str, spans: &[(usize, usize)]) -> String {
 /// filesystem paths, and quoted, table or tool-output lines. The result has
 /// the same number of code points as the input.
 pub fn mask_preserving_offsets(text: &str) -> String {
-    let fences: Vec<(usize, usize)> =
-        fence_re().find_iter(text).map(|m| (m.start(), m.end())).collect();
+    let fences: Vec<(usize, usize)> = fence_re()
+        .find_iter(text)
+        .map(|m| (m.start(), m.end()))
+        .collect();
     let step1 = blank(text, &fences);
 
     let mut spans = Vec::new();
     let mut pos = 0;
     while let Some(m) = path_url_re().find_at(&step1, pos) {
-        let first = step1[m.start()..].chars().next().expect("a match is not empty");
+        let first = step1[m.start()..]
+            .chars()
+            .next()
+            .expect("a match is not empty");
         let after_word = step1[..m.start()]
             .chars()
             .next_back()
@@ -212,7 +242,11 @@ pub fn mask_preserving_offsets(text: &str) -> String {
         }
         let body_end = end;
         if end < chars.len() {
-            end += if chars[end] == '\r' && chars.get(end + 1) == Some(&'\n') { 2 } else { 1 };
+            end += if chars[end] == '\r' && chars.get(end + 1) == Some(&'\n') {
+                2
+            } else {
+                1
+            };
         }
         let line = &chars[i..end];
         let rest: String = line.iter().skip_while(|c| is_space(**c)).collect();
@@ -224,7 +258,7 @@ pub fn mask_preserving_offsets(text: &str) -> String {
                 ['\n'] | ['\r'] => 1,
                 _ => 0,
             };
-            out.extend(std::iter::repeat(' ').take(line.len() - keep));
+            out.extend(std::iter::repeat_n(' ', line.len() - keep));
             out.extend(&line[line.len() - keep..]);
         } else {
             out.extend(line);
@@ -236,7 +270,9 @@ pub fn mask_preserving_offsets(text: &str) -> String {
 
 /// A mention's canonical form: the entity it names, within this extractor.
 pub fn canonical_node(raw: &str) -> String {
-    let trimmed = raw.trim_matches(|c| "`'\".,:;!?()[]{}".contains(c)).to_lowercase();
+    let trimmed = raw
+        .trim_matches(|c| "`'\".,:;!?()[]{}".contains(c))
+        .to_lowercase();
     let mut out = String::with_capacity(trimmed.len());
     let mut in_space = false;
     for c in trimmed.chars() {
@@ -262,7 +298,9 @@ fn all_digits(s: &str) -> bool {
 }
 
 fn has_negation(lowered: &str) -> bool {
-    word_re().find_iter(lowered).any(|w| NEGATION_TOKENS.contains(&w.as_str()))
+    word_re()
+        .find_iter(lowered)
+        .any(|w| NEGATION_TOKENS.contains(&w.as_str()))
 }
 
 /// Whose turn it is, for pairing an assistant's turn with the human's reply.
@@ -317,7 +355,11 @@ pub struct TurnText {
 /// `human` names the person; left unset, it is the author of the most
 /// unrelayed user turns.
 pub fn filter_and_classify(raw: &[RawTurn], human: Option<&str>) -> Vec<TurnText> {
-    let relayed = |t: &RawTurn| t.relayed_from.as_deref().is_some_and(|s| !s.trim().is_empty());
+    let relayed = |t: &RawTurn| {
+        t.relayed_from
+            .as_deref()
+            .is_some_and(|s| !s.trim().is_empty())
+    };
     let own_voice = |t: &RawTurn| !t.author.contains("-on-") && !relayed(t);
     let kept: Vec<(&RawTurn, &'static str)> = raw
         .iter()
@@ -328,16 +370,23 @@ pub fn filter_and_classify(raw: &[RawTurn], human: Option<&str>) -> Vec<TurnText
             _ => None,
         })
         .collect();
-    let human: Option<String> = human.map(str::trim).filter(|h| !h.is_empty()).map(str::to_string).or_else(|| {
-        let mut counts: BTreeMap<&str, usize> = BTreeMap::new();
-        for (t, role) in &kept {
-            if *role == "user" && own_voice(t) {
-                *counts.entry(t.author.trim()).or_default() += 1;
+    let human: Option<String> = human
+        .map(str::trim)
+        .filter(|h| !h.is_empty())
+        .map(str::to_string)
+        .or_else(|| {
+            let mut counts: BTreeMap<&str, usize> = BTreeMap::new();
+            for (t, role) in &kept {
+                if *role == "user" && own_voice(t) {
+                    *counts.entry(t.author.trim()).or_default() += 1;
+                }
             }
-        }
-        // the most turns; of equals, the name that sorts first
-        counts.into_iter().max_by_key(|(name, n)| (*n, std::cmp::Reverse(*name))).map(|(name, _)| name.to_string())
-    });
+            // the most turns; of equals, the name that sorts first
+            counts
+                .into_iter()
+                .max_by_key(|(name, n)| (*n, std::cmp::Reverse(*name)))
+                .map(|(name, _)| name.to_string())
+        });
     kept.into_iter()
         .map(|(t, role)| {
             let author = t.author.trim();
@@ -440,8 +489,10 @@ fn link_sentence_mentions(
 
     for sent in sentence_re().find_iter(masked) {
         let (s_start, s_end) = (idx.cp(sent.start()), idx.cp(sent.end()));
-        let in_sentence: Vec<&Mention> =
-            mentions.iter().filter(|m| m.start >= s_start && m.end <= s_end).collect();
+        let in_sentence: Vec<&Mention> = mentions
+            .iter()
+            .filter(|m| m.start >= s_start && m.end <= s_end)
+            .collect();
         if in_sentence.is_empty() {
             continue;
         }
@@ -510,15 +561,24 @@ pub fn extract_pattern(text: &str) -> Extracted {
         });
     }
     let (assertions, retractions, open_nodes) = link_sentence_mentions(&masked, &mentions, &[]);
-    Extracted { mentions, assertions, retractions, open_nodes }
+    Extracted {
+        mentions,
+        assertions,
+        retractions,
+        open_nodes,
+    }
 }
 
 fn round4(x: f64) -> f64 {
-    format!("{x:.4}").parse().expect("a formatted number parses")
+    format!("{x:.4}")
+        .parse()
+        .expect("a formatted number parses")
 }
 
 fn round3(x: f64) -> f64 {
-    format!("{x:.3}").parse().expect("a formatted number parses")
+    format!("{x:.3}")
+        .parse()
+        .expect("a formatted number parses")
 }
 
 fn span_of(v: &Value, what: &str) -> Result<Span> {
@@ -543,7 +603,10 @@ pub fn extract_from_model(text: &str, result: &Value) -> Result<Extracted> {
     let raw_idx = Index::new(text);
     let slice = |(s, e): Span| -> Result<&str> {
         if s >= e || e > raw_idx.len() {
-            bail!("span {s}..{e} lies outside a text of {} code points", raw_idx.len());
+            bail!(
+                "span {s}..{e} lies outside a text of {} code points",
+                raw_idx.len()
+            );
         }
         Ok(raw_idx.slice(text, s, e))
     };
@@ -552,14 +615,21 @@ pub fn extract_from_model(text: &str, result: &Value) -> Result<Extracted> {
     let mut by_span: HashMap<Span, Mention> = HashMap::new();
     let entities = result.get("entities");
     for (etype, _) in ENTITY_TYPES {
-        let Some(items) = entities.and_then(|e| e.get(*etype)).and_then(Value::as_array) else {
+        let Some(items) = entities
+            .and_then(|e| e.get(*etype))
+            .and_then(Value::as_array)
+        else {
             continue;
         };
         for item in items {
             let span = span_of(item, "entity")?;
             let surface = slice(span)?;
             if item.get("text").and_then(Value::as_str) != Some(surface) {
-                bail!("entity span {}..{} does not hold the text the model reported", span.0, span.1);
+                bail!(
+                    "entity span {}..{} does not hold the text the model reported",
+                    span.0,
+                    span.1
+                );
             }
             let node = canonical_node(surface);
             if node.chars().count() < 2 || is_stopword(&node) || all_digits(&node) {
@@ -570,7 +640,10 @@ pub fn extract_from_model(text: &str, result: &Value) -> Result<Extracted> {
                     .and_then(Value::as_f64)
                     .ok_or_else(|| anyhow!("entity: `confidence` is missing"))?,
             );
-            if by_span.get(&span).is_some_and(|prev| prev.score >= Some(score)) {
+            if by_span
+                .get(&span)
+                .is_some_and(|prev| prev.score >= Some(score))
+            {
                 continue;
             }
             if !by_span.contains_key(&span) {
@@ -593,13 +666,22 @@ pub fn extract_from_model(text: &str, result: &Value) -> Result<Extracted> {
     let mut preset = Vec::new();
     let relations = result.get("relation_extraction");
     for rname in RELATION_NAMES {
-        let Some(rels) = relations.and_then(|r| r.get(*rname)).and_then(Value::as_array) else {
+        let Some(rels) = relations
+            .and_then(|r| r.get(*rname))
+            .and_then(Value::as_array)
+        else {
             continue;
         };
         for rel in rels {
             let (head, tail) = (&rel["head"], &rel["tail"]);
-            let (h_span, t_span) = (span_of(head, "relation head")?, span_of(tail, "relation tail")?);
-            let (hu, tv) = (canonical_node(slice(h_span)?), canonical_node(slice(t_span)?));
+            let (h_span, t_span) = (
+                span_of(head, "relation head")?,
+                span_of(tail, "relation tail")?,
+            );
+            let (hu, tv) = (
+                canonical_node(slice(h_span)?),
+                canonical_node(slice(t_span)?),
+            );
             if hu.chars().count() < 2 || tv.chars().count() < 2 || hu == tv {
                 continue;
             }
@@ -607,19 +689,16 @@ pub fn extract_from_model(text: &str, result: &Value) -> Result<Extracted> {
                 continue;
             }
             for (span, node, end) in [(h_span, &hu, head), (t_span, &tv, tail)] {
-                if !by_span.contains_key(&span) {
+                if let std::collections::hash_map::Entry::Vacant(slot) = by_span.entry(span) {
                     order.push(span);
-                    by_span.insert(
-                        span,
-                        Mention {
-                            surface: slice(span)?.to_string(),
-                            node: node.clone(),
-                            event_type: "entity/concept".to_string(),
-                            start: span.0,
-                            end: span.1,
-                            score: Some(round4(confidence(end))),
-                        },
-                    );
+                    slot.insert(Mention {
+                        surface: slice(span)?.to_string(),
+                        node: node.clone(),
+                        event_type: "entity/concept".to_string(),
+                        start: span.0,
+                        end: span.1,
+                        score: Some(round4(confidence(end))),
+                    });
                 }
             }
             preset.push(PresetArc {
@@ -643,13 +722,21 @@ pub fn extract_from_model(text: &str, result: &Value) -> Result<Extracted> {
     ordered.sort_by_key(|m| (m.start, std::cmp::Reverse(m.end - m.start)));
     let mut mentions: Vec<Mention> = Vec::new();
     for m in ordered {
-        if mentions.iter().all(|k| m.end <= k.start || m.start >= k.end) {
+        if mentions
+            .iter()
+            .all(|k| m.end <= k.start || m.start >= k.end)
+        {
             mentions.push(m);
         }
     }
 
     let (assertions, retractions, open_nodes) = link_sentence_mentions(&masked, &mentions, &preset);
-    Ok(Extracted { mentions, assertions, retractions, open_nodes })
+    Ok(Extracted {
+        mentions,
+        assertions,
+        retractions,
+        open_nodes,
+    })
 }
 
 /// Where Iris answers entity and relation extraction when nothing else is
@@ -668,19 +755,28 @@ pub fn extract_with_model(url: &str, turns: &[TurnText]) -> Result<Vec<Extracted
     // Written out by hand: the model's answer depends on the order the
     // types are named in, and a JSON object built in memory would sort them.
     let quoted = |text: &str| Value::from(text).to_string();
-    let entities: Vec<String> =
-        ENTITY_TYPES.iter().map(|(name, meaning)| format!("{}:{}", quoted(name), quoted(meaning))).collect();
+    let entities: Vec<String> = ENTITY_TYPES
+        .iter()
+        .map(|(name, meaning)| format!("{}:{}", quoted(name), quoted(meaning)))
+        .collect();
     let relations: Vec<String> = RELATION_NAMES
         .iter()
         .map(|name| format!("{{{}:{{\"head\":\"\",\"tail\":\"\"}}}}", quoted(name)))
         .collect();
-    let schemas = format!("{{\"entities\":{{{}}},\"relations\":[{}]}}", entities.join(","), relations.join(","));
+    let schemas = format!(
+        "{{\"entities\":{{{}}},\"relations\":[{}]}}",
+        entities.join(","),
+        relations.join(",")
+    );
     let client = reqwest::blocking::Client::builder()
         .timeout(std::time::Duration::from_secs(300))
         .build()?;
     let mut out = Vec::with_capacity(turns.len());
     for batch in turns.chunks(MODEL_BATCH) {
-        let texts: Vec<String> = batch.iter().map(|t| mask_preserving_offsets(&t.text)).collect();
+        let texts: Vec<String> = batch
+            .iter()
+            .map(|t| mask_preserving_offsets(&t.text))
+            .collect();
         let response = client
             .post(url)
             .header("content-type", "application/json")
@@ -692,7 +788,9 @@ pub fn extract_with_model(url: &str, turns: &[TurnText]) -> Result<Vec<Extracted
             .send()
             .map_err(|e| anyhow!("Iris did not answer at {url}: {e}"))?;
         let status = response.status();
-        let body: Value = response.json().map_err(|e| anyhow!("Iris at {url} answered {status} with no JSON: {e}"))?;
+        let body: Value = response
+            .json()
+            .map_err(|e| anyhow!("Iris at {url} answered {status} with no JSON: {e}"))?;
         if !status.is_success() {
             bail!("Iris at {url} answered {status}: {body}");
         }
@@ -820,7 +918,10 @@ fn symmetric_eigen(m: nalgebra::DMatrix<f64>) -> (Vec<f64>, nalgebra::DMatrix<f6
     let eig = nalgebra::SymmetricEigen::new(m);
     let mut order: Vec<usize> = (0..n).collect();
     order.sort_by(|x, y| eig.eigenvalues[*x].total_cmp(&eig.eigenvalues[*y]));
-    let values = order.iter().map(|k| eig.eigenvalues[*k].clamp(0.0, 2.0)).collect();
+    let values = order
+        .iter()
+        .map(|k| eig.eigenvalues[*k].clamp(0.0, 2.0))
+        .collect();
     let vectors = nalgebra::DMatrix::from_fn(n, n, |i, j| eig.eigenvectors[(i, order[j])]);
     (values, vectors)
 }
@@ -882,8 +983,11 @@ impl Laplacian {
             .map(|column| {
                 let mut previous = column.clone();
                 let lq = self.apply(column);
-                let mut current: Vec<f64> =
-                    column.iter().zip(&lq).map(|(x, l)| (center * x - l) / radius).collect();
+                let mut current: Vec<f64> = column
+                    .iter()
+                    .zip(&lq)
+                    .map(|(x, l)| (center * x - l) / radius)
+                    .collect();
                 subtract_along(&mut current, z0);
                 for _ in 2..=degree {
                     let lt = self.apply(&current);
@@ -906,9 +1010,17 @@ impl Laplacian {
 /// same graph always gives the same answer.
 fn solve_component(nodes: &BTreeSet<String>, adj: &Adjacency) -> Spectrum {
     let m = nodes.len();
-    let index: HashMap<String, usize> = nodes.iter().enumerate().map(|(i, u)| (u.clone(), i)).collect();
+    let index: HashMap<String, usize> = nodes
+        .iter()
+        .enumerate()
+        .map(|(i, u)| (u.clone(), i))
+        .collect();
     if m < 2 {
-        return Spectrum { index, values: Vec::new(), coords: vec![Vec::new(); m] };
+        return Spectrum {
+            index,
+            values: Vec::new(),
+            coords: vec![Vec::new(); m],
+        };
     }
     let (mut rows, mut cols, mut weights) = (Vec::new(), Vec::new(), Vec::new());
     let mut deg = vec![0.0f64; m];
@@ -924,8 +1036,16 @@ fn solve_component(nodes: &BTreeSet<String>, adj: &Adjacency) -> Spectrum {
             }
         }
     }
-    let inv_sqrt: Vec<f64> =
-        deg.iter().map(|d| if *d > 0.0 { 1.0 / d.max(1e-12).sqrt() } else { 0.0 }).collect();
+    let inv_sqrt: Vec<f64> = deg
+        .iter()
+        .map(|d| {
+            if *d > 0.0 {
+                1.0 / d.max(1e-12).sqrt()
+            } else {
+                0.0
+            }
+        })
+        .collect();
     for (w, (r, c)) in weights.iter_mut().zip(rows.iter().zip(&cols)) {
         *w *= inv_sqrt[*r] * inv_sqrt[*c];
     }
@@ -936,7 +1056,9 @@ fn solve_component(nodes: &BTreeSet<String>, adj: &Adjacency) -> Spectrum {
             .collect();
         (
             modes.iter().map(|k| values[*k]).collect::<Vec<f64>>(),
-            (0..m).map(|i| modes.iter().map(|k| vector(i, *k)).collect()).collect::<Vec<Vec<f64>>>(),
+            (0..m)
+                .map(|i| modes.iter().map(|k| vector(i, *k)).collect())
+                .collect::<Vec<Vec<f64>>>(),
         )
     };
 
@@ -948,16 +1070,28 @@ fn solve_component(nodes: &BTreeSet<String>, adj: &Adjacency) -> Spectrum {
         let lap = (&lap + lap.transpose()) * 0.5;
         let (values, vectors) = symmetric_eigen(lap);
         let (values, coords) = keep(values, &|i, k| vectors[(i, k)]);
-        return Spectrum { index, values, coords };
+        return Spectrum {
+            index,
+            values,
+            coords,
+        };
     }
 
-    let lap = Laplacian { rows, cols, weights };
+    let lap = Laplacian {
+        rows,
+        cols,
+        weights,
+    };
     let mut z0: Vec<f64> = deg.iter().map(|d| d.sqrt()).collect();
     let norm = dot(&z0, &z0).sqrt();
     z0.iter_mut().for_each(|x| *x /= norm);
     let block = SUBSPACE_BLOCK.min(m - 1);
     let start: Columns = (1..=block)
-        .map(|j| (1..=m).map(|i| (i as f64 * j as f64 * GOLDEN_RATIO_CONJUGATE).sin()).collect())
+        .map(|j| {
+            (1..=m)
+                .map(|i| (i as f64 * j as f64 * GOLDEN_RATIO_CONJUGATE).sin())
+                .collect()
+        })
         .collect();
     let mut q = orthonormalize(&start, &z0);
     for (degree, low_cut) in [(10, 0.35), (12, 0.12), (12, 0.12)] {
@@ -965,11 +1099,17 @@ fn solve_component(nodes: &BTreeSet<String>, adj: &Adjacency) -> Spectrum {
     }
     let lq: Columns = q.iter().map(|column| lap.apply(column)).collect();
     let k = q.len();
-    let projected = nalgebra::DMatrix::from_fn(k, k, |a, b| 0.5 * (dot(&q[a], &lq[b]) + dot(&q[b], &lq[a])));
+    let projected =
+        nalgebra::DMatrix::from_fn(k, k, |a, b| 0.5 * (dot(&q[a], &lq[b]) + dot(&q[b], &lq[a])));
     let (values, rotation) = symmetric_eigen(projected);
-    let (values, coords) =
-        keep(values, &|i, mode| (0..k).map(|c| q[c][i] * rotation[(c, mode)]).sum());
-    Spectrum { index, values, coords }
+    let (values, coords) = keep(values, &|i, mode| {
+        (0..k).map(|c| q[c][i] * rotation[(c, mode)]).sum()
+    });
+    Spectrum {
+        index,
+        values,
+        coords,
+    }
 }
 
 /// The whole-turn label, decided from the turn's scores alone.
@@ -1011,7 +1151,11 @@ pub fn run_trajectory(
     let mut solved: BTreeMap<String, Spectrum> = BTreeMap::new();
     let mut results = Vec::with_capacity(turns.len());
     let pair_key = |u: &str, v: &str| {
-        if u <= v { (u.to_string(), v.to_string()) } else { (v.to_string(), u.to_string()) }
+        if u <= v {
+            (u.to_string(), v.to_string())
+        } else {
+            (v.to_string(), u.to_string())
+        }
     };
 
     for (i, (turn, ext)) in turns.iter().zip(extracted).enumerate() {
@@ -1049,8 +1193,14 @@ pub fn run_trajectory(
             if before <= 2 && span <= 1 {
                 clique_edges += 1;
             }
-            *adj.entry(e.u.clone()).or_default().entry(e.v.clone()).or_default() += 1.0;
-            *adj.entry(e.v.clone()).or_default().entry(e.u.clone()).or_default() += 1.0;
+            *adj.entry(e.u.clone())
+                .or_default()
+                .entry(e.v.clone())
+                .or_default() += 1.0;
+            *adj.entry(e.v.clone())
+                .or_default()
+                .entry(e.u.clone())
+                .or_default() += 1.0;
             touched.extend([e.u.clone(), e.v.clone()]);
 
             let polarity = if e.question { "question" } else { "assert" };
@@ -1090,7 +1240,9 @@ pub fn run_trajectory(
         let mut retracted = 0usize;
         for r in &ext.retractions {
             // negative wording about a pair nothing has asserted withdraws nothing
-            let Some(prior) = active.remove(&pair_key(&r.u, &r.v)) else { continue };
+            let Some(prior) = active.remove(&pair_key(&r.u, &r.v)) else {
+                continue;
+            };
             retracted += 1;
             touched.extend([r.u.clone(), r.v.clone()]);
             for (a, b) in [(&r.u, &r.v), (&r.v, &r.u)] {
@@ -1134,9 +1286,15 @@ pub fn run_trajectory(
             // every component an edge was added to or taken from is found
             // again and solved again; the rest keep their solved modes
             if !touched.is_empty() {
-                let stale: HashSet<&String> = touched.iter().filter_map(|u| component_of.get(u)).collect();
+                let stale: HashSet<&String> =
+                    touched.iter().filter_map(|u| component_of.get(u)).collect();
                 let mut recheck = touched.clone();
-                recheck.extend(component_of.iter().filter(|(_, root)| stale.contains(root)).map(|(u, _)| u.clone()));
+                recheck.extend(
+                    component_of
+                        .iter()
+                        .filter(|(_, root)| stale.contains(root))
+                        .map(|(u, _)| u.clone()),
+                );
                 let stale: Vec<String> = stale.into_iter().cloned().collect();
                 for root in &stale {
                     solved.remove(root);
@@ -1160,7 +1318,10 @@ pub fn run_trajectory(
                             }
                         }
                     }
-                    let root = component.first().expect("a component holds its start").clone();
+                    let root = component
+                        .first()
+                        .expect("a component holds its start")
+                        .clone();
                     for u in &component {
                         component_of.insert(u.clone(), root.clone());
                     }
@@ -1170,15 +1331,25 @@ pub fn run_trajectory(
             }
             // the largest component speaks for the graph; of equals, the one
             // whose name sorts last
-            if let Some(primary) = solved.iter().max_by_key(|(root, s)| (s.index.len(), *root)).map(|(_, s)| s) {
+            if let Some(primary) = solved
+                .iter()
+                .max_by_key(|(root, s)| (s.index.len(), *root))
+                .map(|(_, s)| s)
+            {
                 fiedler = primary.values.first().copied().unwrap_or(0.0);
             }
             for e in &ext.assertions {
-                let (Some(root), Some(other)) = (component_of.get(&e.u), component_of.get(&e.v)) else {
+                let (Some(root), Some(other)) = (component_of.get(&e.u), component_of.get(&e.v))
+                else {
                     continue;
                 };
-                let Some(spectrum) = solved.get(root).filter(|_| root == other) else { continue };
-                let (tu, tv) = (&spectrum.coords[spectrum.index[&e.u]], &spectrum.coords[spectrum.index[&e.v]]);
+                let Some(spectrum) = solved.get(root).filter(|_| root == other) else {
+                    continue;
+                };
+                let (tu, tv) = (
+                    &spectrum.coords[spectrum.index[&e.u]],
+                    &spectrum.coords[spectrum.index[&e.v]],
+                );
                 let (nu, nv) = (dot(tu, tu).sqrt(), dot(tv, tv).sqrt());
                 if tu.is_empty() || nu <= 1e-9 || nv <= 1e-9 {
                     continue;
@@ -1221,7 +1392,12 @@ pub fn run_trajectory(
 /// them: each such pair counts the human turn's `delta_s`, weighted by the
 /// entities the two turns share.
 fn dyadic_score(trajectory: &[TurnTopology]) -> f64 {
-    let nodes = |r: &TurnTopology| r.mentions.iter().map(|m| m.node.clone()).collect::<BTreeSet<String>>();
+    let nodes = |r: &TurnTopology| {
+        r.mentions
+            .iter()
+            .map(|m| m.node.clone())
+            .collect::<BTreeSet<String>>()
+    };
     trajectory
         .windows(2)
         .filter(|w| w[0].speaker == Speaker::Assistant && w[1].speaker == Speaker::Human)
@@ -1295,7 +1471,10 @@ pub fn summarize_by_author(trajectory: &[TurnTopology]) -> BTreeMap<String, Auth
     for w in merged.windows(2) {
         if w[0].0 == Speaker::Assistant && w[1].0 == Speaker::Human {
             let author = if w[0].1.is_empty() { "unknown" } else { w[0].1 };
-            grouped.entry(author.to_string()).or_default().push((w[0].3, w[1].2, w[1].4));
+            grouped
+                .entry(author.to_string())
+                .or_default()
+                .push((w[0].3, w[1].2, w[1].4));
         }
     }
     grouped
@@ -1327,7 +1506,11 @@ pub fn finding_rows(trajectory: &[TurnTopology]) -> Result<Vec<Value>> {
         }
         for m in &r.mentions {
             if m.start >= m.end || m.end > r.text_len {
-                bail!("turn {eid}: mention span {}..{} is not inside the text", m.start, m.end);
+                bail!(
+                    "turn {eid}: mention span {}..{} is not inside the text",
+                    m.start,
+                    m.end
+                );
             }
             let mut signal = json!({"surface": m.surface, "canonical": m.node});
             if let Some(s) = m.score {
@@ -1351,7 +1534,13 @@ pub fn finding_rows(trajectory: &[TurnTopology]) -> Result<Vec<Value>> {
             let supersedes = match &rel.supersedes {
                 None => Value::Null,
                 Some(s) => {
-                    if !claims.contains(&(s.event_id.as_str(), s.subj.as_str(), s.pred.as_str(), s.obj.as_str(), s.polarity)) {
+                    if !claims.contains(&(
+                        s.event_id.as_str(),
+                        s.subj.as_str(),
+                        s.pred.as_str(),
+                        s.obj.as_str(),
+                        s.polarity,
+                    )) {
                         bail!("turn {eid}: a retraction names a claim that was never recorded");
                     }
                     json!({"event_id": s.event_id, "subj": s.subj, "pred": s.pred,
@@ -1412,7 +1601,9 @@ mod tests {
         let text = "Caf\u{e9} \u{2014} see ```a\nb``` and https://example.org/x or /opt/a/b.yml\n> quoted\r\nplain";
         let masked = mask_preserving_offsets(text);
         assert_eq!(masked.chars().count(), text.chars().count());
-        assert!(!masked.contains("example") && !masked.contains("/opt") && !masked.contains("quoted"));
+        assert!(
+            !masked.contains("example") && !masked.contains("/opt") && !masked.contains("quoted")
+        );
         assert!(masked.starts_with("Caf\u{e9} \u{2014} see ") && masked.ends_with("\r\nplain"));
     }
 
@@ -1459,7 +1650,11 @@ mod tests {
         let out = run_trajectory(&turns, &found, true);
         assert_eq!(out[0].retractions, 0);
         assert_eq!(out[2].retractions, 1);
-        let withdrawn = out[2].relations.iter().find(|r| r.polarity == "retract").unwrap();
+        let withdrawn = out[2]
+            .relations
+            .iter()
+            .find(|r| r.polarity == "retract")
+            .unwrap();
         assert_eq!(withdrawn.supersedes.as_ref().unwrap().event_id, "t2");
         assert_eq!(out[2].regime, "regime/structural-retraction");
         finding_rows(&out).unwrap();
@@ -1490,7 +1685,13 @@ mod tests {
         let speakers: Vec<Speaker> = kept.iter().map(|t| t.speaker).collect();
         assert_eq!(
             speakers,
-            [Speaker::Human, Speaker::Assistant, Speaker::Peer, Speaker::Peer, Speaker::Human]
+            [
+                Speaker::Human,
+                Speaker::Assistant,
+                Speaker::Peer,
+                Speaker::Peer,
+                Speaker::Human
+            ]
         );
         assert_eq!(kept[1].role, "assistant");
     }
