@@ -247,6 +247,18 @@ impl Daemon {
         Ok((outcome, summary))
     }
 
+    /// Measure one conversation's graph topology and store the findings.
+    /// Serialized with the passes: it writes the soul's store.
+    pub async fn topology(self: &Arc<Self>, id: &str, conversation: String) -> Result<serde_json::Value> {
+        let soul = self.soul(id)?.clone();
+        let _g = self.gate.lock().await;
+        let path = soul.path.clone();
+        let _d = doing::now(format!("topology of {conversation} in {}", path.display()));
+        tokio::task::spawn_blocking(move || crate::topology_store::measure_conversation(&path, &conversation))
+            .await
+            .map_err(|e| anyhow!("topology task panicked: {e}"))?
+    }
+
     /// Run one pass over one soul. Serialized: a second caller waits.
     /// `sessions_src` overrides where the harness's session files are read
     /// from — how a sibling slug's history is brought home; `None` is the

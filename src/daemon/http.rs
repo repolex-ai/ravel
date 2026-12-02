@@ -69,6 +69,8 @@ pub fn router(d: Shared) -> Router {
         .route("/ravel/{org}/{store}/query", post(soul_query))
         .route("/ravel/{org}/{store}/sync", post(sync_one))
         .route("/ravel/{org}/{store}/import", post(import_one))
+        .route("/ravel/{org}/{store}/topology", post(topology_measure))
+        .route("/ravel/{org}/{store}/topology/{conversation}/{which}", get(topology_read))
         .route("/ravel/{org}/{store}/memory", get(memory_view))
         .route("/ravel/{org}/{store}/memory-progress", get(memory_progress))
         .route("/ravel/{org}/{store}/memory-check", get(memory_check))
@@ -220,6 +222,41 @@ async fn sync_one(
     Ok(Json(
         json!({ "store": soul.name(), "path": soul.path.display().to_string(), "summary": s }),
     ))
+}
+
+#[derive(serde::Deserialize)]
+struct TopologyBody {
+    conversation: String,
+}
+
+/// `ravel topology`: measure one conversation and store what was found.
+async fn topology_measure(
+    State(d): State<Shared>,
+    Path((org, store)): Path<(String, String)>,
+    Json(b): Json<TopologyBody>,
+) -> Result<Json<Value>, ApiError> {
+    let soul = d.soul_named(&org, &store).map_err(not_found)?.clone();
+    Ok(Json(d.topology(&soul.id, b.conversation).await.map_err(bad)?))
+}
+
+/// One of the four views of a conversation's stored findings (`turns`,
+/// `mentions`, `relations`, `status`), as SPARQL results.
+async fn topology_read(
+    State(d): State<Shared>,
+    Path((org, store, conversation, which)): Path<(String, String, String, String)>,
+) -> Result<Response, ApiError> {
+    let soul = d.soul_named(&org, &store).map_err(not_found)?.clone();
+    let query = crate::topology_store::TopologyQuery::named(&which)
+        .ok_or_else(|| not_found(format!("no topology view {which:?}; there are turns, mentions, relations and status")))?;
+    let names = crate::names::Names::for_soul(&soul.path).map_err(internal)?;
+    let (a, _) = ask(soul, query.sparql(&names, &conversation)).await?;
+    let Answer::Results(v) = a else {
+        return Err(internal("a topology view did not return rows"));
+    };
+    let mut resp = (StatusCode::OK, v.to_string()).into_response();
+    resp.headers_mut()
+        .insert(axum::http::header::CONTENT_TYPE, "application/sparql-results+json".parse().unwrap());
+    Ok(resp)
 }
 
 #[derive(serde::Deserialize)]

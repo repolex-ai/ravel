@@ -267,6 +267,104 @@ pub fn store_topology(
         .count())
 }
 
+/// The id of the conversation whose newest turn is the newest in the store.
+fn newest_conversation(store: &Store, names: &Names) -> Result<String> {
+    let rows = crate::graph::query_rows(
+        store,
+        &format!(
+            "{PREFIXES}SELECT ?g (MAX(?ts) AS ?last) WHERE {{ GRAPH ?g {{ ?t a ravel:Turn ; ravel:timestamp ?ts }} }} \
+             GROUP BY ?g ORDER BY DESC(?last) LIMIT 1"
+        ),
+    )?;
+    let graph = rows.first().and_then(|r| r.get("g")).context("this soul's store holds no conversation")?;
+    Ok(graph.trim_start_matches(&names.graph_prefix()).to_string())
+}
+
+/// A stored conversation's turns that have text, oldest first.
+fn conversation_turns(store: &Store, names: &Names, conversation_id: &str) -> Result<Vec<TurnText>> {
+    let graph = crate::graph::transcript_graph_iri(names, conversation_id);
+    let rows = crate::graph::query_rows(
+        store,
+        &format!(
+            "{PREFIXES}SELECT ?t ?text ?role ?author ?ts WHERE {{ GRAPH <{graph}> {{ ?t a ravel:Turn ; ravel:text ?text . \
+             OPTIONAL {{ ?t ravel:role ?role }} OPTIONAL {{ ?t ravel:author ?author }} \
+             OPTIONAL {{ ?t ravel:timestamp ?ts }} }} }}"
+        ),
+    )?;
+    let partition = names.turn_partition();
+    let field = |r: &std::collections::HashMap<String, String>, k: &str| r.get(k).cloned().unwrap_or_default();
+    let mut turns: Vec<(i64, TurnText)> = rows
+        .iter()
+        .filter(|r| !field(r, "text").is_empty())
+        .map(|r| {
+            let ts = r.get("ts").cloned();
+            let instant = ts
+                .as_deref()
+                .and_then(|t| chrono::DateTime::parse_from_rfc3339(t).ok())
+                .map_or(i64::MIN, |t| t.timestamp_micros());
+            let turn = TurnText {
+                event_id: field(r, "t").trim_start_matches(&partition).to_string(),
+                role: field(r, "role"),
+                author: field(r, "author"),
+                text: field(r, "text"),
+                timestamp: ts,
+            };
+            (instant, turn)
+        })
+        .collect();
+    turns.sort_by(|a, b| (a.0, &a.1.event_id).cmp(&(b.0, &b.1.event_id)));
+    Ok(turns.into_iter().map(|(_, t)| t).collect())
+}
+
+/// Measure one stored conversation of the soul at `repo` and store the
+/// findings, replacing any stored before. `conversation` is its id, its
+/// graph's address, or `latest`. Returns what was found, for showing.
+pub fn measure_conversation(repo: &std::path::Path, conversation: &str) -> Result<serde_json::Value> {
+    use crate::topology::{extract_pattern, permutation_gate, run_trajectory, summarize_by_author};
+    let dir = repo.join(crate::sync::STORE_SUBDIR);
+    let _alone = crate::graph::writing(&dir);
+    let store = crate::graph::open(&dir)?;
+    let names = Names::for_soul(repo)?;
+    let id = match conversation {
+        "latest" => newest_conversation(&store, &names)?,
+        other => other.trim_start_matches(&names.graph_prefix()).to_string(),
+    };
+    let turns = conversation_turns(&store, &names, &id)?;
+    if turns.is_empty() {
+        anyhow::bail!("no conversation {id:?} with text in this soul's store");
+    }
+    let started = std::time::Instant::now();
+    let found: Vec<_> = turns.iter().map(|t| extract_pattern(&t.text)).collect();
+    let trajectory = run_trajectory(&turns, &found, true);
+    let statements = store_topology(&store, &names, &id, &turns, &trajectory, "pattern")?;
+    let by_author: serde_json::Map<String, serde_json::Value> = summarize_by_author(&trajectory)
+        .into_iter()
+        .map(|(author, s)| {
+            let summary = serde_json::json!({
+                "pairs": s.pairs,
+                "mean_assistant_f_open": s.mean_assistant_f_open,
+                "mean_human_delta_s": s.mean_human_delta_s,
+                "human_retractions": s.human_retractions,
+            });
+            (author, summary)
+        })
+        .collect();
+    Ok(serde_json::json!({
+        "conversation": id,
+        "graph": reader_graph_iri(&names, &id),
+        "backend": "pattern",
+        "version": READER_VERSION,
+        "turns": turns.len(),
+        "mentions": trajectory.iter().map(|r| r.mentions.len()).sum::<usize>(),
+        "relations": trajectory.iter().map(|r| r.relations.len()).sum::<usize>(),
+        "retractions": trajectory.iter().map(|r| r.retractions).sum::<usize>(),
+        "statements": statements,
+        "permutation_gate": permutation_gate(&turns, &found, &trajectory, 5, 42),
+        "by_assistant_author": by_author,
+        "seconds": (started.elapsed().as_secs_f64() * 10.0).round() / 10.0,
+    }))
+}
+
 const PREFIXES: &str = "PREFIX ravel: <https://repolex.ai/ontology/ravel/>\n\
 PREFIX oa: <http://www.w3.org/ns/oa#>\n\
 PREFIX prov: <http://www.w3.org/ns/prov#>\n\
@@ -294,6 +392,11 @@ impl TopologyQuery {
             TopologyQuery::Relations => "ravel-topology-relations",
             TopologyQuery::Status => "ravel-topology-status",
         }
+    }
+
+    /// The query a route names by its last word.
+    pub fn named(which: &str) -> Option<TopologyQuery> {
+        TopologyQuery::all().into_iter().find(|q| q.name().ends_with(&format!("-{which}")))
     }
 
     pub fn all() -> [TopologyQuery; 4] {
