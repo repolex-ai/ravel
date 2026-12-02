@@ -12,6 +12,12 @@
     "text": "Today `event-router` writes `audit-ledger` directly, and `audit-ledger` stores provenance for each transcript.\n```json\n{\"debug\": \"ignored_inside_fence\", \"url\": \"https://example.org/skip\"}\n```\nSee /opt/services/router/config.yml for the socket."
   },
   {
+    "event_id": "turn-0002-tool",
+    "role": "user",
+    "author": "",
+    "text": "Tool stdout: `spurious-tool-node` writes `bogus-hub` and `audit-ledger`."
+  },
+  {
     "event_id": "turn-0003",
     "role": "user",
     "author": "researcher",
@@ -22,6 +28,13 @@
     "role": "assistant",
     "author": "guide-on-model-alpha",
     "text": "`query-planner` reads `index-cache`, while `schema-validator` runs `shacl` checks over `oxigraph`."
+  },
+  {
+    "event_id": "turn-0004-peer",
+    "role": "USER_EXPLICIT",
+    "author": "colleague",
+    "claimed_sender_pane": "w9:p1",
+    "text": "Heads up: `batch-spooler` queues events upstream of `audit-ledger`."
   },
   {
     "event_id": "turn-0005",
@@ -37,13 +50,13 @@
   },
   {
     "event_id": "turn-0007",
-    "role": "user",
+    "role": "USER_EXPLICIT",
     "author": "researcher",
     "text": "Yes! If `spectral-probe` bridges `query-planner` and `wave-sampler` maps `audit-ledger` to `oxigraph`, the whole loop closes cleanly."
   },
   {
     "event_id": "turn-0008",
-    "role": "assistant",
+    "role": "MODEL",
     "author": "guide-on-model-beta",
     "text": "Agreed — `spectral-probe` links `index-cache` to `imaginary-flux`, What happens when `schema-validator` scores `epiplexity` across `transcript` turns?"
   },
@@ -52,5 +65,11 @@
     "role": "user",
     "author": "researcher",
     "text": "Then `epiplexity` separates `event-router` from `clique` noise and `imaginary-flux` resolves into `oxigraph` provenance!"
+  },
+  {
+    "event_id": "turn-0010-sys",
+    "role": "SYSTEM",
+    "author": "",
+    "text": "System notice: `bogus-hub` checkpoint saved."
   }
 ]

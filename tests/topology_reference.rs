@@ -2,7 +2,7 @@
 //! output on the shared synthetic conversation, row for row.
 
 use ravel::topology::{
-    extract_pattern, finding_rows, permutation_gate, run_trajectory, summarize_by_author, turns_from_json,
+    extract_pattern, filter_and_classify, finding_rows, permutation_gate, run_trajectory, summarize_by_author, turns_from_json,
 };
 use serde_json::Value;
 
@@ -21,7 +21,8 @@ fn close(a: &Value, b: &Value, tolerance: f64) -> bool {
 
 #[test]
 fn synthetic_conversation_matches_the_reference() {
-    let turns = turns_from_json(include_str!("fixtures/topology/synthetic_switch_turns.json")).unwrap();
+    let raw = turns_from_json(include_str!("fixtures/topology/synthetic_switch_turns.json")).unwrap();
+    let turns = filter_and_classify(&raw, None);
     let found: Vec<_> = turns.iter().map(|t| extract_pattern(&t.text)).collect();
     let trajectory = run_trajectory(&turns, &found, true);
     let rows = finding_rows(&trajectory).unwrap();
@@ -34,9 +35,10 @@ fn synthetic_conversation_matches_the_reference() {
     }
     assert_eq!(rows.len(), expected.len());
 
-    assert_eq!(permutation_gate(&turns, &found, &trajectory, 5, 42), 3.927);
+    assert_eq!(permutation_gate(&turns, &found, &trajectory, 5, 42), 12.29);
     let by_author = summarize_by_author(&trajectory);
     let after_switch = &by_author["guide-on-model-beta"];
-    assert_eq!((after_switch.pairs, after_switch.mean_human_delta_s), (2, 10.59));
-    assert_eq!(by_author["guide-on-model-alpha"].human_retractions, 1);
+    assert_eq!((after_switch.pairs, after_switch.mean_human_delta_s), (2, 10.952));
+    // the peer turn after the first assistant turn breaks that pair
+    assert_eq!(by_author["guide-on-model-alpha"].pairs, 1);
 }

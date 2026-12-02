@@ -638,9 +638,13 @@ fn topology(client: &Client, id: &str, conversation: &str) -> Result<()> {
         Some(serde_json::json!({ "conversation": conversation })),
     )?;
     println!(
-        "[ravel topology] {id} {}: {} turns, {} mentions, {} relations ({} retractions), {} statements stored in {} s",
+        "[ravel topology] {id} {}: {} of {} stored turns are authored dialogue ({} assistant, {} human, {} peer)",
         v["conversation"].as_str().unwrap_or("?"),
-        v["turns"], v["mentions"], v["relations"], v["retractions"], v["statements"], v["seconds"]
+        v["turns"], v["stored_turns"], v["assistant_turns"], v["human_turns"], v["peer_turns"]
+    );
+    println!(
+        "[ravel topology] {} mentions, {} relations ({} retractions), {} statements stored in {} s",
+        v["mentions"], v["relations"], v["retractions"], v["statements"], v["seconds"]
     );
     println!(
         "[ravel topology] true order scores {} times the shuffled order; mention finder: {}, version {}",

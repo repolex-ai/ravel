@@ -265,15 +265,99 @@ fn has_negation(lowered: &str) -> bool {
     word_re().find_iter(lowered).any(|w| NEGATION_TOKENS.contains(&w.as_str()))
 }
 
-/// One turn as the extractor needs it.
-#[derive(Debug, Clone)]
-pub struct TurnText {
+/// Whose turn it is, for pairing an assistant's turn with the human's reply.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Speaker {
+    Assistant,
+    /// The person the conversation is with.
+    Human,
+    /// Anyone else writing on the user's side: another soul's message, or a
+    /// second person. Their turns shape the graph but are nobody's reply.
+    Peer,
+}
+
+impl Speaker {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Speaker::Assistant => "assistant",
+            Speaker::Human => "human",
+            Speaker::Peer => "peer",
+        }
+    }
+}
+
+/// A turn as a source records it, before any is left out.
+#[derive(Debug, Clone, Default)]
+pub struct RawTurn {
     pub event_id: String,
     pub role: String,
     pub author: String,
     pub text: String,
+    pub timestamp: Option<String>,
+    /// Set when the turn is a message relayed from another pane or sender.
+    pub relayed_from: Option<String>,
+}
+
+/// One turn as the extractor needs it.
+#[derive(Debug, Clone)]
+pub struct TurnText {
+    pub event_id: String,
+    /// `assistant` or `user`, whatever the source's own word for it.
+    pub role: String,
+    pub speaker: Speaker,
+    pub author: String,
+    pub text: String,
     /// When the turn was written, where the source records it.
     pub timestamp: Option<String>,
+}
+
+/// Keep the turns somebody wrote, and say whose each is. A turn with no
+/// author or no text is left out, which removes tool output and harness
+/// notices, and so is a turn whose role is neither side of the dialogue.
+/// `human` names the person; left unset, it is the author of the most
+/// unrelayed user turns.
+pub fn filter_and_classify(raw: &[RawTurn], human: Option<&str>) -> Vec<TurnText> {
+    let relayed = |t: &RawTurn| t.relayed_from.as_deref().is_some_and(|s| !s.trim().is_empty());
+    let own_voice = |t: &RawTurn| !t.author.contains("-on-") && !relayed(t);
+    let kept: Vec<(&RawTurn, &'static str)> = raw
+        .iter()
+        .filter(|t| !t.text.trim().is_empty() && !t.author.trim().is_empty())
+        .filter_map(|t| match t.role.trim().to_lowercase().as_str() {
+            "assistant" | "model" => Some((t, "assistant")),
+            "user" | "user_explicit" => Some((t, "user")),
+            _ => None,
+        })
+        .collect();
+    let human: Option<String> = human.map(str::trim).filter(|h| !h.is_empty()).map(str::to_string).or_else(|| {
+        let mut counts: BTreeMap<&str, usize> = BTreeMap::new();
+        for (t, role) in &kept {
+            if *role == "user" && own_voice(t) {
+                *counts.entry(t.author.trim()).or_default() += 1;
+            }
+        }
+        // the most turns; of equals, the name that sorts first
+        counts.into_iter().max_by_key(|(name, n)| (*n, std::cmp::Reverse(*name))).map(|(name, _)| name.to_string())
+    });
+    kept.into_iter()
+        .map(|(t, role)| {
+            let author = t.author.trim();
+            let speaker = if role == "assistant" {
+                Speaker::Assistant
+            } else if own_voice(t) && human.as_deref().is_none_or(|h| h == author) {
+                Speaker::Human
+            } else {
+                Speaker::Peer
+            };
+            TurnText {
+                event_id: t.event_id.clone(),
+                role: role.to_string(),
+                speaker,
+                author: author.to_string(),
+                text: t.text.clone(),
+                timestamp: t.timestamp.clone(),
+            }
+        })
+        .collect()
 }
 
 /// One place in a turn's text where a thing is named.
@@ -603,6 +687,7 @@ pub struct Relation {
 pub struct TurnTopology {
     pub event_id: String,
     pub role: String,
+    pub speaker: Speaker,
     pub author: String,
     /// The turn's length in code points.
     pub text_len: usize,
@@ -1055,6 +1140,7 @@ pub fn run_trajectory(
         results.push(TurnTopology {
             event_id: turn.event_id.clone(),
             role: turn.role.clone(),
+            speaker: turn.speaker,
             author: turn.author.clone(),
             text_len: turn.text.chars().count(),
             mentions: ext.mentions.clone(),
@@ -1079,7 +1165,7 @@ fn dyadic_score(trajectory: &[TurnTopology]) -> f64 {
     let nodes = |r: &TurnTopology| r.mentions.iter().map(|m| m.node.clone()).collect::<BTreeSet<String>>();
     trajectory
         .windows(2)
-        .filter(|w| w[0].role == "assistant" && w[1].role == "user")
+        .filter(|w| w[0].speaker == Speaker::Assistant && w[1].speaker == Speaker::Human)
         .map(|w| w[1].delta_s * (0.25 + nodes(&w[0]).intersection(&nodes(&w[1])).count() as f64))
         .sum()
 }
@@ -1131,23 +1217,24 @@ pub struct AuthorSummary {
 }
 
 /// Group each assistant-then-human pair of turns by the assistant's author.
-/// Consecutive turns of one role and author count as one turn.
+/// Consecutive turns of one speaker and author count as one turn. A peer's
+/// turn between the two breaks the pair.
 pub fn summarize_by_author(trajectory: &[TurnTopology]) -> BTreeMap<String, AuthorSummary> {
-    // (role, author, delta_s, f_open, retractions)
-    let mut merged: Vec<(&str, &str, f64, f64, usize)> = Vec::new();
+    // (speaker, author, delta_s, f_open, retractions)
+    let mut merged: Vec<(Speaker, &str, f64, f64, usize)> = Vec::new();
     for r in trajectory {
         match merged.last_mut() {
-            Some(last) if last.0 == r.role && last.1 == r.author => {
+            Some(last) if last.0 == r.speaker && last.1 == r.author => {
                 last.2 = round3(last.2 + r.delta_s);
                 last.3 = round3(last.3 + r.f_open);
                 last.4 += r.retractions;
             }
-            _ => merged.push((&r.role, &r.author, r.delta_s, r.f_open, r.retractions)),
+            _ => merged.push((r.speaker, &r.author, r.delta_s, r.f_open, r.retractions)),
         }
     }
     let mut grouped: BTreeMap<String, Vec<(f64, f64, usize)>> = BTreeMap::new();
     for w in merged.windows(2) {
-        if w[0].0 == "assistant" && w[1].0 == "user" {
+        if w[0].0 == Speaker::Assistant && w[1].0 == Speaker::Human {
             let author = if w[0].1.is_empty() { "unknown" } else { w[0].1 };
             grouped.entry(author.to_string()).or_default().push((w[0].3, w[1].2, w[1].4));
         }
@@ -1239,20 +1326,20 @@ pub fn finding_rows(trajectory: &[TurnTopology]) -> Result<Vec<Value>> {
 }
 
 /// Read turns from the reference implementation's input shape: a JSON list of
-/// objects with `event_id`, `role`, `author` and `text`. Turns with no text
-/// are left out.
-pub fn turns_from_json(input: &str) -> Result<Vec<TurnText>> {
+/// objects with `event_id`, `role`, `author` and `text`, and optionally
+/// `timestamp`, `claimed_sender` and `claimed_sender_pane`.
+pub fn turns_from_json(input: &str) -> Result<Vec<RawTurn>> {
     let list: Vec<Value> = serde_json::from_str(input)?;
-    let field = |v: &Value, k: &str| v.get(k).and_then(Value::as_str).unwrap_or("").to_string();
+    let field = |v: &Value, k: &str| v.get(k).and_then(Value::as_str).map(str::to_string);
     Ok(list
         .iter()
-        .filter(|v| !field(v, "text").is_empty())
-        .map(|v| TurnText {
-            event_id: field(v, "event_id"),
-            role: field(v, "role"),
-            author: field(v, "author"),
-            text: field(v, "text"),
-            timestamp: v.get("timestamp").and_then(Value::as_str).map(str::to_string),
+        .map(|v| RawTurn {
+            event_id: field(v, "event_id").unwrap_or_default(),
+            role: field(v, "role").unwrap_or_default(),
+            author: field(v, "author").unwrap_or_default(),
+            text: field(v, "text").unwrap_or_default(),
+            timestamp: field(v, "timestamp"),
+            relayed_from: field(v, "claimed_sender").or_else(|| field(v, "claimed_sender_pane")),
         })
         .collect())
 }
@@ -1299,6 +1386,7 @@ mod tests {
         let turn = |id: &str, text: &str| TurnText {
             event_id: id.into(),
             role: "user".into(),
+            speaker: Speaker::Human,
             author: "someone".into(),
             text: text.into(),
             timestamp: None,
@@ -1316,6 +1404,36 @@ mod tests {
         assert_eq!(withdrawn.supersedes.as_ref().unwrap().event_id, "t2");
         assert_eq!(out[2].regime, "regime/structural-retraction");
         finding_rows(&out).unwrap();
+    }
+
+    #[test]
+    fn only_authored_dialogue_is_kept_and_only_the_person_is_human() {
+        let raw = |role: &str, author: &str, relayed: Option<&str>| RawTurn {
+            event_id: "e".into(),
+            role: role.into(),
+            author: author.into(),
+            text: "words".into(),
+            relayed_from: relayed.map(str::to_string),
+            ..RawTurn::default()
+        };
+        let kept = filter_and_classify(
+            &[
+                raw("user", "person", None),
+                raw("user", "", None),
+                raw("MODEL", "soul-on-model", None),
+                raw("USER_EXPLICIT", "colleague", Some("pane-1")),
+                raw("SYSTEM", "person", None),
+                raw("user", "visitor", None),
+                raw("user", "person", None),
+            ],
+            None,
+        );
+        let speakers: Vec<Speaker> = kept.iter().map(|t| t.speaker).collect();
+        assert_eq!(
+            speakers,
+            [Speaker::Human, Speaker::Assistant, Speaker::Peer, Speaker::Peer, Speaker::Human]
+        );
+        assert_eq!(kept[1].role, "assistant");
     }
 
     #[test]

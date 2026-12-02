@@ -20,7 +20,7 @@ use crate::annotate::{annotation_iri, annotation_nt_with};
 use crate::graph::{describe_graph, drop_graph, safe, GraphKind};
 use crate::names::Names;
 use crate::reader::{Annotation, SignalValue};
-use crate::topology::{ClaimRef, Mention, TurnText, TurnTopology, READER_NAME};
+use crate::topology::{ClaimRef, Mention, RawTurn, TurnText, TurnTopology, READER_NAME};
 use crate::{SourceKind, RAVEL_NS};
 use anyhow::{Context, Result};
 use oxigraph::io::{RdfFormat, RdfParser};
@@ -104,6 +104,7 @@ fn turn_annotation(turn: &TurnText, index: usize, r: &TurnTopology) -> Annotatio
     let int = |n: usize| SignalValue::Int(n as i64);
     let signal = BTreeMap::from([
         ("turn_index".to_string(), int(index)),
+        ("speaker".to_string(), r.speaker.as_str().into()),
         ("delta_s".to_string(), decimal(r.delta_s)),
         ("f_open".to_string(), decimal(r.f_open)),
         ("delta_h".to_string(), decimal(r.delta_h)),
@@ -280,34 +281,35 @@ fn newest_conversation(store: &Store, names: &Names) -> Result<String> {
     Ok(graph.trim_start_matches(&names.graph_prefix()).to_string())
 }
 
-/// A stored conversation's turns that have text, oldest first.
-fn conversation_turns(store: &Store, names: &Names, conversation_id: &str) -> Result<Vec<TurnText>> {
+/// A stored conversation's turns, oldest first, as the source wrote them.
+fn conversation_turns(store: &Store, names: &Names, conversation_id: &str) -> Result<Vec<RawTurn>> {
     let graph = crate::graph::transcript_graph_iri(names, conversation_id);
     let rows = crate::graph::query_rows(
         store,
         &format!(
-            "{PREFIXES}SELECT ?t ?text ?role ?author ?ts WHERE {{ GRAPH <{graph}> {{ ?t a ravel:Turn ; ravel:text ?text . \
+            "{PREFIXES}SELECT ?t ?text ?role ?author ?ts ?sender ?pane WHERE {{ GRAPH <{graph}> {{ ?t a ravel:Turn ; ravel:text ?text . \
              OPTIONAL {{ ?t ravel:role ?role }} OPTIONAL {{ ?t ravel:author ?author }} \
-             OPTIONAL {{ ?t ravel:timestamp ?ts }} }} }}"
+             OPTIONAL {{ ?t ravel:timestamp ?ts }} OPTIONAL {{ ?t ravel:claimedSender ?sender }} \
+             OPTIONAL {{ ?t ravel:claimedSenderPane ?pane }} }} }}"
         ),
     )?;
     let partition = names.turn_partition();
     let field = |r: &std::collections::HashMap<String, String>, k: &str| r.get(k).cloned().unwrap_or_default();
-    let mut turns: Vec<(i64, TurnText)> = rows
+    let mut turns: Vec<(i64, RawTurn)> = rows
         .iter()
-        .filter(|r| !field(r, "text").is_empty())
         .map(|r| {
             let ts = r.get("ts").cloned();
             let instant = ts
                 .as_deref()
                 .and_then(|t| chrono::DateTime::parse_from_rfc3339(t).ok())
                 .map_or(i64::MIN, |t| t.timestamp_micros());
-            let turn = TurnText {
+            let turn = RawTurn {
                 event_id: field(r, "t").trim_start_matches(&partition).to_string(),
                 role: field(r, "role"),
                 author: field(r, "author"),
                 text: field(r, "text"),
                 timestamp: ts,
+                relayed_from: r.get("sender").or_else(|| r.get("pane")).cloned(),
             };
             (instant, turn)
         })
@@ -320,7 +322,9 @@ fn conversation_turns(store: &Store, names: &Names, conversation_id: &str) -> Re
 /// findings, replacing any stored before. `conversation` is its id, its
 /// graph's address, or `latest`. Returns what was found, for showing.
 pub fn measure_conversation(repo: &std::path::Path, conversation: &str) -> Result<serde_json::Value> {
-    use crate::topology::{extract_pattern, permutation_gate, run_trajectory, summarize_by_author};
+    use crate::topology::{
+        extract_pattern, filter_and_classify, permutation_gate, run_trajectory, summarize_by_author, Speaker,
+    };
     let dir = repo.join(crate::sync::STORE_SUBDIR);
     let _alone = crate::graph::writing(&dir);
     let store = crate::graph::open(&dir)?;
@@ -329,10 +333,12 @@ pub fn measure_conversation(repo: &std::path::Path, conversation: &str) -> Resul
         "latest" => newest_conversation(&store, &names)?,
         other => other.trim_start_matches(&names.graph_prefix()).to_string(),
     };
-    let turns = conversation_turns(&store, &names, &id)?;
+    let stored = conversation_turns(&store, &names, &id)?;
+    let turns = filter_and_classify(&stored, None);
     if turns.is_empty() {
-        anyhow::bail!("no conversation {id:?} with text in this soul's store");
+        anyhow::bail!("no conversation {id:?} with authored turns in this soul's store");
     }
+    let count = |who: Speaker| turns.iter().filter(|t| t.speaker == who).count();
     let started = std::time::Instant::now();
     let found: Vec<_> = turns.iter().map(|t| extract_pattern(&t.text)).collect();
     let trajectory = run_trajectory(&turns, &found, true);
@@ -354,7 +360,11 @@ pub fn measure_conversation(repo: &std::path::Path, conversation: &str) -> Resul
         "graph": reader_graph_iri(&names, &id),
         "backend": "pattern",
         "version": READER_VERSION,
+        "stored_turns": stored.len(),
         "turns": turns.len(),
+        "assistant_turns": count(Speaker::Assistant),
+        "human_turns": count(Speaker::Human),
+        "peer_turns": count(Speaker::Peer),
         "mentions": trajectory.iter().map(|r| r.mentions.len()).sum::<usize>(),
         "relations": trajectory.iter().map(|r| r.relations.len()).sum::<usize>(),
         "retractions": trajectory.iter().map(|r| r.retractions).sum::<usize>(),
@@ -411,10 +421,10 @@ impl TopologyQuery {
         let pred = format!("{}pred/", reader_base(names));
         let body = match self {
             TopologyQuery::Turns => format!(
-                "SELECT ?event_id ?turn_index ?role ?author ?timestamp ?text ?regime ?delta_s ?f_open \
+                "SELECT ?event_id ?turn_index ?role ?speaker ?author ?timestamp ?text ?regime ?delta_s ?f_open \
                  ?delta_h ?bridges ?retractions ?max_span ?fiedler WHERE {{\n\
                  GRAPH <{r}> {{ ?ann ravel:detectionType ?regime ; oa:hasTarget/ravel:atTurn ?turn ; oa:hasBody ?b .\n\
-                 ?b ravel:sig_turn_index ?turn_index ; ravel:sig_delta_s ?delta_s ; ravel:sig_f_open ?f_open ;\n\
+                 ?b ravel:sig_turn_index ?turn_index ; ravel:sig_speaker ?speaker ; ravel:sig_delta_s ?delta_s ; ravel:sig_f_open ?f_open ;\n\
                  ravel:sig_delta_h ?delta_h ; ravel:sig_bridges ?bridges ; ravel:sig_retractions ?retractions ;\n\
                  ravel:sig_max_span ?max_span ; ravel:sig_fiedler ?fiedler . }}\n\
                  OPTIONAL {{ GRAPH <{t}> {{ ?turn ravel:text ?text }} }}\n\
@@ -480,6 +490,7 @@ mod tests {
         TurnText {
             event_id: id.into(),
             role: "user".into(),
+            speaker: crate::topology::Speaker::Human,
             author: "someone".into(),
             text: text.into(),
             timestamp: Some("2026-01-01T00:00:00Z".into()),
@@ -514,6 +525,7 @@ mod tests {
         assert_eq!(got[2]["event_id"], "t3");
         assert_eq!(got[2]["regime"], out[2].regime);
         assert_eq!(got[2]["retractions"], "1");
+        assert_eq!(got[2]["speaker"], "human");
         assert_eq!(got[0]["delta_s"].parse::<f64>().unwrap(), out[0].delta_s);
     }
 
