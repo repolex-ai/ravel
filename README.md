@@ -103,6 +103,36 @@ When you download an updated export later, ravel ingests the conversations that
 are new or have grown and skips the rest (the count in `(N already current)`). An
 older export imported after a newer one never rolls a conversation back.
 
+## Measuring how a conversation's ideas changed
+
+`ravel topology` reads one stored conversation and measures, turn by turn,
+how the graph of things it talks about changed: which turns tied an old idea
+to a new one, which opened questions, which took something back.
+
+```sh
+# Inside the soul repo; `latest` is the conversation with the newest turn:
+ravel topology latest
+
+# A named conversation, with mentions found by the GLiNER2 model Iris serves:
+ravel topology 9bdf2a <conversation-id> --gliner
+```
+
+Only turns somebody wrote are measured; tool output is left out. The findings
+are stored beside the transcript, in a graph of their own, and are replaced
+when you run the command again. Nothing is measured unless you ask.
+
+A viewer reads the findings from raveld as SPARQL results, in four views:
+
+```
+GET /ravel/<squad>/<username>/topology/<conversation-id>/turns
+GET /ravel/<squad>/<username>/topology/<conversation-id>/mentions
+GET /ravel/<squad>/<username>/topology/<conversation-id>/relations
+GET /ravel/<squad>/<username>/topology/<conversation-id>/status
+```
+
+Offsets in `mentions` and `relations` are Unicode code points, half open,
+into the turn's text.
+
 ## The biography, and optmem
 
 `ravel biography` is a soul's life so far, read at wake. It has one section
