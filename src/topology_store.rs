@@ -301,15 +301,27 @@ pub fn store_topology(
         .count())
 }
 
-/// The id of the conversation whose newest turn is the newest in the store.
+/// The query that finds the conversation whose newest turn is the newest
+/// in the store: what `latest` means wherever a conversation is named.
+pub fn newest_conversation_sparql() -> String {
+    format!(
+        "{PREFIXES}SELECT ?g (MAX(?ts) AS ?last) WHERE {{ GRAPH ?g {{ ?t a ravel:Turn ; ravel:timestamp ?ts }} }} \
+         GROUP BY ?g ORDER BY DESC(?last) LIMIT 1"
+    )
+}
+
+/// The conversation id in the answer to `newest_conversation_sparql`, given
+/// as SPARQL results.
+pub fn newest_conversation_in(names: &Names, answer: &Value) -> Result<String> {
+    let graph = bindings(answer)
+        .first()
+        .and_then(|b| cell(b, "g"))
+        .context("this soul's store holds no conversation")?;
+    Ok(graph.trim_start_matches(&names.graph_prefix()).to_string())
+}
+
 fn newest_conversation(store: &Store, names: &Names) -> Result<String> {
-    let rows = crate::graph::query_rows(
-        store,
-        &format!(
-            "{PREFIXES}SELECT ?g (MAX(?ts) AS ?last) WHERE {{ GRAPH ?g {{ ?t a ravel:Turn ; ravel:timestamp ?ts }} }} \
-             GROUP BY ?g ORDER BY DESC(?last) LIMIT 1"
-        ),
-    )?;
+    let rows = crate::graph::query_rows(store, &newest_conversation_sparql())?;
     let graph = rows
         .first()
         .and_then(|r| r.get("g"))

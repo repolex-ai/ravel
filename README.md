@@ -130,6 +130,7 @@ GET /ravel/<squad>/<username>/topology/<conversation-id>/relations
 GET /ravel/<squad>/<username>/topology/<conversation-id>/status
 ```
 
+`latest` in place of the conversation id reads the soul's newest conversation.
 Offsets in `mentions` and `relations` are Unicode code points, half open,
 into the turn's text.
 
