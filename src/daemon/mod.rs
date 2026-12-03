@@ -11,9 +11,9 @@
 //! soul costs about a second. One pass at a time per soul; passes for
 //! different souls do not overlap either — this is a backup, not a race.
 
+pub mod config;
 pub mod doing;
 pub mod gate;
-pub mod config;
 pub mod http;
 pub mod memory;
 pub mod registry;
@@ -259,9 +259,11 @@ impl Daemon {
         let _g = self.gate.lock().await;
         let path = soul.path.clone();
         let _d = doing::now(format!("topology of {conversation} in {}", path.display()));
-        tokio::task::spawn_blocking(move || crate::topology_store::measure_conversation(&path, &conversation, &finder))
-            .await
-            .map_err(|e| anyhow!("topology task panicked: {e}"))?
+        tokio::task::spawn_blocking(move || {
+            crate::topology_store::measure_conversation(&path, &conversation, &finder)
+        })
+        .await
+        .map_err(|e| anyhow!("topology task panicked: {e}"))?
     }
 
     /// Run one pass over one soul. Serialized: a second caller waits.

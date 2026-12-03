@@ -424,8 +424,7 @@ impl ReadUpto {
                 if f.len() != 6 {
                     continue;
                 }
-                let (Ok(from), Ok(mark), Ok(quiet_at)) =
-                    (f[2].parse(), f[3].parse(), f[4].parse())
+                let (Ok(from), Ok(mark), Ok(quiet_at)) = (f[2].parse(), f[3].parse(), f[4].parse())
                 else {
                     continue;
                 };
@@ -593,13 +592,15 @@ pub fn conversations_unread(
             let len = len_of(&p);
             let kept = at.places.get(&key).cloned();
             // Exactly as long as when it was found fully read: not opened.
-            if kept.as_ref().is_some_and(|k| !k.subagent && k.quiet_at == len) {
+            if kept
+                .as_ref()
+                .is_some_and(|k| !k.subagent && k.quiet_at == len)
+            {
                 continue;
             }
             // A place holds while the file still begins the way it did.
-            let kept = kept.filter(|k| {
-                k.from <= len && crate::sync::mark_before(&p, k.from) == Some(k.mark)
-            });
+            let kept = kept
+                .filter(|k| k.from <= len && crate::sync::mark_before(&p, k.from) == Some(k.mark));
             if kept.as_ref().is_some_and(|k| k.subagent) {
                 continue;
             }
@@ -1243,7 +1244,11 @@ mod reader_tests {
                 r#"{{"type":"assistant","uuid":"{id}","timestamp":"2026-11-10T22:00:{n:02}Z","message":{{"role":"assistant","content":[{{"type":"tool_use","id":"t{id}","name":"Bash","input":{{"command":"ls"}}}}]}}}}"#
             )
         };
-        let first = [user("u1", 1, "is it built?"), soul("a1", 2, "Building."), ran("a2", 3)];
+        let first = [
+            user("u1", 1, "is it built?"),
+            soul("a1", 2, "Building."),
+            ran("a2", 3),
+        ];
         std::fs::write(&file, first.join("\n") + "\n").unwrap();
         let places = repo.join("read-upto.tsv");
         let ids = |v: &[Unread]| -> Vec<(String, String)> {
@@ -1264,19 +1269,29 @@ mod reader_tests {
 
         // Everything read: found quiet once, then not opened.
         let mut at = ReadUpto::open(places.clone(), 0);
-        assert!(conversations_unread(&repo, &done, &mut at).unwrap().is_empty());
+        assert!(conversations_unread(&repo, &done, &mut at)
+            .unwrap()
+            .is_empty());
         at.save().unwrap();
         let quiet = at.places[&("claude-code".to_string(), "s1.jsonl".to_string())].clone();
         assert_eq!(quiet.quiet_at, std::fs::metadata(&file).unwrap().len());
 
         // It grows: more work, the human again, a reply after more work.
-        let more = [ran("a3", 4), user("u2", 5, "and now?"), ran("a4", 6), soul("a5", 7, "Built.")];
+        let more = [
+            ran("a3", 4),
+            user("u2", 5, "and now?"),
+            ran("a4", 6),
+            soul("a5", 7, "Built."),
+        ];
         let mut all = std::fs::read_to_string(&file).unwrap();
         all += &(more.join("\n") + "\n");
         std::fs::write(&file, &all).unwrap();
         let mut at = ReadUpto::open(places.clone(), 0);
         let got = conversations_unread(&repo, &done, &mut at).unwrap();
-        let whole = to_turns(&crate::adapter::parse_transcript(&all).unwrap(), "claude-code");
+        let whole = to_turns(
+            &crate::adapter::parse_transcript(&all).unwrap(),
+            "claude-code",
+        );
         let whole: Vec<(String, String)> = whole
             .into_iter()
             .filter(|t| !t.text.trim().is_empty() && !done.contains(&t.id))
@@ -1291,7 +1306,10 @@ mod reader_tests {
         assert!(whole[1].1.contains("[ran: ls"), "{:?}", whole[1]);
         // The place is the human's second line, not the start.
         let place = at.places[&("claude-code".to_string(), "s1.jsonl".to_string())].clone();
-        assert_eq!(place.from as usize, all.find(r#"{"type":"user","uuid":"u2""#).unwrap());
+        assert_eq!(
+            place.from as usize,
+            all.find(r#"{"type":"user","uuid":"u2""#).unwrap()
+        );
 
         // A memory begun again (a shorter list of read turns) keeps no place.
         at.save().unwrap();

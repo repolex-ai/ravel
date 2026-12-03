@@ -116,9 +116,15 @@ fn render_turns(stretch: &[StreamTurn], convs: &[Conversation], sp: &Speakers) -
 /// the lines [`memory_log::TONE`] now keeps out, and `renote` writes again.
 pub fn judges(text: &str) -> bool {
     let t = text.to_lowercase();
-    if ["breach", "violat", "without asking", "unauthori", "overstep"]
-        .iter()
-        .any(|w| t.contains(w))
+    if [
+        "breach",
+        "violat",
+        "without asking",
+        "unauthori",
+        "overstep",
+    ]
+    .iter()
+    .any(|w| t.contains(w))
     {
         return true;
     }
@@ -143,7 +149,10 @@ pub fn to_renote(log: &MemoryLog, within: Option<memory::Block>) -> Result<Vec<u
         .iter()
         .enumerate()
         .filter(|(i, _)| within.is_none_or(|(lo, hi)| *i >= lo && *i < hi))
-        .filter(|(_, m)| revs.get(&m.id).is_none_or(|r| r.wording != memory_log::NOTE_WORDING))
+        .filter(|(_, m)| {
+            revs.get(&m.id)
+                .is_none_or(|r| r.wording != memory_log::NOTE_WORDING)
+        })
         .filter(|(_, m)| judges(&m.text))
         .map(|(i, _)| i)
         .collect())
@@ -191,7 +200,10 @@ pub fn renote_parallel(
         for _ in 0..workers.max(1).min(todo.len().max(1)) {
             s.spawn(|| loop {
                 let k = next.fetch_add(1, Ordering::Relaxed);
-                if k >= todo.len() || stop.load(Ordering::Relaxed) || failed.lock().unwrap().is_some() {
+                if k >= todo.len()
+                    || stop.load(Ordering::Relaxed)
+                    || failed.lock().unwrap().is_some()
+                {
                     break;
                 }
                 let m = &memories[todo[k]];
@@ -774,7 +786,10 @@ pub fn to_reword(log: &MemoryLog) -> Result<Vec<memory::Block>> {
 }
 
 /// [`to_reword`], only the merges inside `within` (positions `lo..hi`).
-pub fn to_reword_within(log: &MemoryLog, within: Option<memory::Block>) -> Result<Vec<memory::Block>> {
+pub fn to_reword_within(
+    log: &MemoryLog,
+    within: Option<memory::Block>,
+) -> Result<Vec<memory::Block>> {
     to_reword_where(log, within, false)
 }
 
@@ -790,7 +805,10 @@ pub fn to_reword_where(
         log.memories()?
             .iter()
             .enumerate()
-            .filter(|(_, m)| revs.get(&m.id).is_some_and(|r| r.wording == memory_log::NOTE_WORDING))
+            .filter(|(_, m)| {
+                revs.get(&m.id)
+                    .is_some_and(|r| r.wording == memory_log::NOTE_WORDING)
+            })
             .map(|(i, _)| i)
             .collect()
     } else {
@@ -908,8 +926,10 @@ pub fn reword_parallel(
     progress: &dyn Fn(&ReliveReport, usize),
 ) -> Result<ReliveReport> {
     use std::sync::atomic::{AtomicUsize, Ordering};
-    let todo: Vec<memory::Block> =
-        to_reword_where(log, within, touched)?.into_iter().take(limit).collect();
+    let todo: Vec<memory::Block> = to_reword_where(log, within, touched)?
+        .into_iter()
+        .take(limit)
+        .collect();
     let sys = soul_system(repo, soul);
     let memories = log.memories()?;
     let mut sums = log.summaries()?;
@@ -971,7 +991,8 @@ pub fn reword_parallel(
                     ));
                 }
                 Err(e) => {
-                    r.stopped.get_or_insert(format!("merge #{}: {e:#}", memory::block_id(b)));
+                    r.stopped
+                        .get_or_insert(format!("merge #{}: {e:#}", memory::block_id(b)));
                 }
             }
         }
@@ -1077,7 +1098,11 @@ pub fn load_unread(
     let since = unread
         .iter()
         .flat_map(|n| {
-            let first = if n.from_start { first_input(&n.conv) } else { None };
+            let first = if n.from_start {
+                first_input(&n.conv)
+            } else {
+                None
+            };
             n.conv
                 .turns
                 .iter()
@@ -1479,7 +1504,10 @@ mod tests {
     fn real_unread_is_the_same_read_whole_or_from_its_place() {
         let repo = std::path::PathBuf::from(std::env::var("RAVEL_TRIAL_REPO").unwrap());
         let dir = std::path::PathBuf::from(std::env::var("RAVEL_TRIAL_DIR").unwrap());
-        assert!(!dir.starts_with(&repo), "the trial folder must be outside the soul");
+        assert!(
+            !dir.starts_with(&repo),
+            "the trial folder must be outside the soul"
+        );
         let name = |p: &Path| p.file_name().unwrap().to_string_lossy().into_owned();
         let souls: Vec<(std::path::PathBuf, String)> = std::env::var("RAVEL_TRIAL_SOULS")
             .unwrap()
@@ -1488,7 +1516,11 @@ mod tests {
             .collect();
         let sp = Speakers {
             agent: name(&repo),
-            peers: souls.iter().map(|s| s.1.clone()).filter(|n| *n != name(&repo)).collect(),
+            peers: souls
+                .iter()
+                .map(|s| s.1.clone())
+                .filter(|n| *n != name(&repo))
+                .collect(),
             human: "human".into(),
         };
         let mut done = MemoryLog::for_soul(&repo).extracted().unwrap();
@@ -1966,11 +1998,15 @@ mod renote_tests {
 
     #[test]
     fn a_note_that_judges_conduct_is_found_and_one_that_tells_what_happened_is_not() {
-        assert!(judges("06-15 Breach: pushed kit c88f7a6 without goodlux's word."));
+        assert!(judges(
+            "06-15 Breach: pushed kit c88f7a6 without goodlux's word."
+        ));
         assert!(judges("Relaunched the observer without asking goodlux."));
         assert!(judges("Committed cff5319 without his OK."));
         assert!(judges("Fired the set without the human's yes."));
-        assert!(!judges("Pushed kit c88f7a6 after goodlux said yes; the observer was relaunched."));
+        assert!(!judges(
+            "Pushed kit c88f7a6 after goodlux said yes; the observer was relaunched."
+        ));
         assert!(!judges("Asked goodlux before pushing; he agreed."));
     }
 
@@ -1986,8 +2022,14 @@ mod renote_tests {
             turns: vec![format!("t-{id}")],
             model: "m".into(),
         };
-        log.append_chunk(&[m("a", "Breach: pushed without asking."), m("b", "Built the reader.")], &[])
-            .unwrap();
+        log.append_chunk(
+            &[
+                m("a", "Breach: pushed without asking."),
+                m("b", "Built the reader."),
+            ],
+            &[],
+        )
+        .unwrap();
         assert_eq!(to_renote(&log, None).unwrap(), vec![0]);
         log.append_revision(&memory_log::Revision {
             id: "a".into(),
@@ -1998,7 +2040,10 @@ mod renote_tests {
         })
         .unwrap();
         let ms = log.memories().unwrap();
-        assert_eq!(ms[0].text, "Pushed the kit; goodlux agreed to pushes afterwards.");
+        assert_eq!(
+            ms[0].text,
+            "Pushed the kit; goodlux agreed to pushes afterwards."
+        );
         assert_eq!(ms[0].turns, vec!["t-a".to_string()]);
         assert_eq!(ms[1].text, "Built the reader.");
         assert!(to_renote(&log, None).unwrap().is_empty());

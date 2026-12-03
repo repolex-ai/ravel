@@ -145,7 +145,10 @@ pub fn parse_after(jsonl: &str, conversation_id: &str, after: Option<&Carry>) ->
         if o.get("truncated_fields").is_some() {
             out.truncated_rows += 1;
         }
-        if after.and_then(|c| c.prev_idx).is_some_and(|last| idx <= last) {
+        if after
+            .and_then(|c| c.prev_idx)
+            .is_some_and(|last| idx <= last)
+        {
             out.late_rows += 1;
             continue;
         }
@@ -445,7 +448,11 @@ mod tests {
             }
             let mut both = first.events;
             both.extend(rest.events);
-            assert_eq!(format!("{both:?}"), format!("{:?}", whole.events), "cut at line {k}");
+            assert_eq!(
+                format!("{both:?}"),
+                format!("{:?}", whole.events),
+                "cut at line {k}"
+            );
             assert_eq!(rest.carry, whole.carry);
             tried += 1;
         }
@@ -455,11 +462,17 @@ mod tests {
     #[test]
     fn later_lines_read_after_the_first_ones_give_the_same_events() {
         let row = |i: u64, ty: &str, extra: &str| {
-            format!(r#"{{"step_index":{i},"type":"{ty}","source":"MODEL","status":"DONE","created_at":"2026-11-22T14:00:{i:02}Z","content":"step {i}"{extra}}}"#)
+            format!(
+                r#"{{"step_index":{i},"type":"{ty}","source":"MODEL","status":"DONE","created_at":"2026-11-22T14:00:{i:02}Z","content":"step {i}"{extra}}}"#
+            )
         };
         let lines = [
             row(0, "USER_INPUT", ""),
-            row(1, "PLANNER_RESPONSE", r#","tool_calls":[{"name":"run_command","args":{"CommandLine":"ls"}}]"#),
+            row(
+                1,
+                "PLANNER_RESPONSE",
+                r#","tool_calls":[{"name":"run_command","args":{"CommandLine":"ls"}}]"#,
+            ),
             row(2, "RUN_COMMAND", ""),
             row(3, "PLANNER_RESPONSE", ""),
             row(5, "PLANNER_RESPONSE", ""),
@@ -469,10 +482,15 @@ mod tests {
         assert_eq!(whole.gaps, vec![4]);
         for k in 1..lines.len() {
             let first = parse_transcript(&(lines[..k].join("\n") + "\n"), "c").unwrap();
-            let rest = parse_after(&(lines[k..].join("\n") + "\n"), "c", Some(&first.carry)).unwrap();
+            let rest =
+                parse_after(&(lines[k..].join("\n") + "\n"), "c", Some(&first.carry)).unwrap();
             let mut both = first.events.clone();
             both.extend(rest.events);
-            assert_eq!(format!("{both:?}"), format!("{:?}", whole.events), "cut before line {k}");
+            assert_eq!(
+                format!("{both:?}"),
+                format!("{:?}", whole.events),
+                "cut before line {k}"
+            );
             let mut gaps = first.gaps.clone();
             gaps.extend(rest.gaps);
             assert_eq!(gaps, whole.gaps, "cut before line {k}");
@@ -480,7 +498,8 @@ mod tests {
         // A step that comes again later is not added on: the caller reads
         // the whole conversation instead.
         let first = parse_transcript(&all, "c").unwrap();
-        let again = parse_after(&(row(2, "RUN_COMMAND", "") + "\n"), "c", Some(&first.carry)).unwrap();
+        let again =
+            parse_after(&(row(2, "RUN_COMMAND", "") + "\n"), "c", Some(&first.carry)).unwrap();
         assert_eq!((again.late_rows, again.events.len()), (1, 0));
     }
 

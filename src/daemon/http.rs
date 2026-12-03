@@ -70,7 +70,10 @@ pub fn router(d: Shared) -> Router {
         .route("/ravel/{org}/{store}/sync", post(sync_one))
         .route("/ravel/{org}/{store}/import", post(import_one))
         .route("/ravel/{org}/{store}/topology", post(topology_measure))
-        .route("/ravel/{org}/{store}/topology/{conversation}/{which}", get(topology_read))
+        .route(
+            "/ravel/{org}/{store}/topology/{conversation}/{which}",
+            get(topology_read),
+        )
         .route("/ravel/{org}/{store}/memory", get(memory_view))
         .route("/ravel/{org}/{store}/memory-progress", get(memory_progress))
         .route("/ravel/{org}/{store}/memory-check", get(memory_check))
@@ -78,7 +81,10 @@ pub fn router(d: Shared) -> Router {
         .route("/ravel/{org}/{store}/health", get(soul_health))
         .route("/ravel/{org}/{store}/stats", get(soul_stats))
         .layer(axum::middleware::from_fn(listed_while_answered))
-        .layer(axum::middleware::from_fn_with_state(d.clone(), super::gate::check))
+        .layer(axum::middleware::from_fn_with_state(
+            d.clone(),
+            super::gate::check,
+        ))
         .with_state(d)
 }
 
@@ -244,12 +250,21 @@ async fn topology_measure(
     use crate::topology_store::MentionFinder;
     let finder = match b.backend.as_deref() {
         None | Some("pattern") => MentionFinder::Pattern,
-        Some("gliner") => {
-            MentionFinder::Gliner(b.iris_url.unwrap_or_else(|| crate::topology::DEFAULT_IRIS_URL.to_string()))
+        Some("gliner") => MentionFinder::Gliner(
+            b.iris_url
+                .unwrap_or_else(|| crate::topology::DEFAULT_IRIS_URL.to_string()),
+        ),
+        Some(other) => {
+            return Err(bad(format!(
+                "no mention finder {other:?}; there are pattern and gliner"
+            )))
         }
-        Some(other) => return Err(bad(format!("no mention finder {other:?}; there are pattern and gliner"))),
     };
-    Ok(Json(d.topology(&soul.id, b.conversation, finder).await.map_err(bad)?))
+    Ok(Json(
+        d.topology(&soul.id, b.conversation, finder)
+            .await
+            .map_err(bad)?,
+    ))
 }
 
 /// One of the four views of a conversation's stored findings (`turns`,
@@ -259,16 +274,21 @@ async fn topology_read(
     Path((org, store, conversation, which)): Path<(String, String, String, String)>,
 ) -> Result<Response, ApiError> {
     let soul = d.soul_named(&org, &store).map_err(not_found)?.clone();
-    let query = crate::topology_store::TopologyQuery::named(&which)
-        .ok_or_else(|| not_found(format!("no topology view {which:?}; there are turns, mentions, relations and status")))?;
+    let query = crate::topology_store::TopologyQuery::named(&which).ok_or_else(|| {
+        not_found(format!(
+            "no topology view {which:?}; there are turns, mentions, relations and status"
+        ))
+    })?;
     let names = crate::names::Names::for_soul(&soul.path).map_err(internal)?;
     let (a, _) = ask(soul, query.sparql(&names, &conversation)).await?;
     let Answer::Results(v) = a else {
         return Err(internal("a topology view did not return rows"));
     };
     let mut resp = (StatusCode::OK, v.to_string()).into_response();
-    resp.headers_mut()
-        .insert(axum::http::header::CONTENT_TYPE, "application/sparql-results+json".parse().unwrap());
+    resp.headers_mut().insert(
+        axum::http::header::CONTENT_TYPE,
+        "application/sparql-results+json".parse().unwrap(),
+    );
     Ok(resp)
 }
 
@@ -514,7 +534,9 @@ async fn soul_stats(
         }
     }
     let began = std::time::Instant::now();
-    let shown = soul.address().unwrap_or_else(|| soul.path.display().to_string());
+    let shown = soul
+        .address()
+        .unwrap_or_else(|| soul.path.display().to_string());
     let v = tokio::task::spawn_blocking(move || -> anyhow::Result<Value> {
         let store = open_store(&soul)?;
         let g = "GRAPH ?g { ?s ?p ?o }";
@@ -577,8 +599,8 @@ const STATS_STAND_FOR: std::time::Duration = std::time::Duration::from_secs(300)
 
 type StatsSlot = Arc<tokio::sync::Mutex<Option<(std::time::Instant, Value)>>>;
 
-fn stats_kept() -> &'static std::sync::Mutex<std::collections::HashMap<std::path::PathBuf, StatsSlot>>
-{
+fn stats_kept(
+) -> &'static std::sync::Mutex<std::collections::HashMap<std::path::PathBuf, StatsSlot>> {
     static S: std::sync::OnceLock<
         std::sync::Mutex<std::collections::HashMap<std::path::PathBuf, StatsSlot>>,
     > = std::sync::OnceLock::new();
@@ -683,8 +705,7 @@ fn answer(
     // ends at 2.04 s. What spareval does on a cancel is turn each row still
     // to come into an error, so a cancelled query can still cost a moment;
     // raveld's own memory watch stands behind it.
-    let (results, report) =
-        crate::outside::run_until(&store, text, names.root(), Some(stop))?;
+    let (results, report) = crate::outside::run_until(&store, text, names.root(), Some(stop))?;
     let notes = crate::outside::notes(&report);
     let a = match results {
         QueryResults::Solutions(sols) => {
@@ -840,7 +861,9 @@ fn watch_own_memory() {
     loop {
         std::thread::sleep(std::time::Duration::from_secs(2));
         let Some(held) = memory_held() else { continue };
-        if held >= MEMORY_IS_NOTED && noted.is_none_or(|t: std::time::Instant| t.elapsed().as_secs() >= 30) {
+        if held >= MEMORY_IS_NOTED
+            && noted.is_none_or(|t: std::time::Instant| t.elapsed().as_secs() >= 30)
+        {
             noted = Some(std::time::Instant::now());
             super::log(format!(
                 "memory note: {:.1} GB held; under way:\n  {}",
@@ -910,10 +933,7 @@ fn one_line(text: &str) -> String {
 
 /// An outside query, with a place at the store, a time limit, and a line in
 /// the log when it was slow, stopped or abandoned.
-async fn ask(
-    soul: super::registry::Soul,
-    text: String,
-) -> Result<(Answer, Vec<String>), ApiError> {
+async fn ask(soul: super::registry::Soul, text: String) -> Result<(Answer, Vec<String>), ApiError> {
     let name = soul
         .address()
         .unwrap_or_else(|| soul.path.display().to_string());
@@ -1108,7 +1128,10 @@ mod tests {
 
     async fn status(req: reqwest::RequestBuilder) -> (u16, bool) {
         let r = req.send().await.unwrap();
-        (r.status().as_u16(), r.headers().contains_key("www-authenticate"))
+        (
+            r.status().as_u16(),
+            r.headers().contains_key("www-authenticate"),
+        )
     }
 
     #[tokio::test]
@@ -1119,20 +1142,43 @@ mod tests {
         assert_eq!(status(c.get(format!("{base}/ravel/health"))).await.0, 200);
         assert_eq!(status(c.get(format!("{base}/ravel/stores"))).await.0, 200);
         // No token: stopping raveld and writing are refused, and say how to ask.
-        assert_eq!(status(c.post(format!("{base}/ravel/shutdown"))).await, (401, true));
-        assert_eq!(status(c.post(format!("{base}/ravel/sync"))).await, (401, true));
-        assert_eq!(status(c.post(format!("{base}/ravel/7r1pl3f0rc3/nobody/sync"))).await, (401, true));
+        assert_eq!(
+            status(c.post(format!("{base}/ravel/shutdown"))).await,
+            (401, true)
+        );
+        assert_eq!(
+            status(c.post(format!("{base}/ravel/sync"))).await,
+            (401, true)
+        );
+        assert_eq!(
+            status(c.post(format!("{base}/ravel/7r1pl3f0rc3/nobody/sync"))).await,
+            (401, true)
+        );
         // No token on a read passes the gate for now; no such soul, so 404.
-        assert_eq!(status(c.get(format!("{base}/ravel/7r1pl3f0rc3/nobody/stats"))).await.0, 404);
+        assert_eq!(
+            status(c.get(format!("{base}/ravel/7r1pl3f0rc3/nobody/stats")))
+                .await
+                .0,
+            404
+        );
         // A token that is sent and is not good is refused, reads included.
-        let bad = c.get(format!("{base}/ravel/7r1pl3f0rc3/nobody/stats")).bearer_auth("abc.def.ghi");
+        let bad = c
+            .get(format!("{base}/ravel/7r1pl3f0rc3/nobody/stats"))
+            .bearer_auth("abc.def.ghi");
         assert_eq!(status(bad).await, (401, true));
         let basic = c
             .get(format!("{base}/ravel/7r1pl3f0rc3/nobody/stats"))
             .header("authorization", "Basic abc");
         assert_eq!(status(basic).await.0, 401);
         // /health still answers after all of that: nothing was stopped.
-        let h: Value = c.get(format!("{base}/ravel/health")).send().await.unwrap().json().await.unwrap();
+        let h: Value = c
+            .get(format!("{base}/ravel/health"))
+            .send()
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
         assert_eq!(h["identity"]["reads_need_a_token"], false);
         assert_eq!(h["identity"]["squaddies_with_a_key"], 0);
     }

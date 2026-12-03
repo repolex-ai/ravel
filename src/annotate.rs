@@ -30,8 +30,8 @@
 //! re-projecting the same findings overwrites rather than duplicating — the
 //! w4r3z idempotency discipline, carried into the annotation IRIs.
 
-use crate::reader::Annotation;
 use crate::names::Names;
+use crate::reader::Annotation;
 use crate::RAVEL_NS;
 use anyhow::Result;
 use oxigraph::store::Store;
@@ -98,7 +98,11 @@ pub fn annotation_nt(anns: &[Annotation], transcript_id: &str, names: &Names) ->
 
 /// The address of the annotation a finding becomes.
 pub fn annotation_iri(ann: &Annotation, transcript_id: &str, names: &Names) -> String {
-    format!("{}Annotation/{}", names.base(), ann_hash(transcript_id, ann))
+    format!(
+        "{}Annotation/{}",
+        names.base(),
+        ann_hash(transcript_id, ann)
+    )
 }
 
 /// As [`annotation_nt`], with the unasserted claim optional. A finding whose
@@ -496,8 +500,7 @@ mod tests {
             }
         };
         let anns = vec![mk(3), mk(8)];
-        let store =
-            project_annotations(&anns, "trans-num", &crate::names::Names::bare()).unwrap();
+        let store = project_annotations(&anns, "trans-num", &crate::names::Names::bare()).unwrap();
 
         // NUMERIC filter: legs projected as plain strings would compare
         // lexically ("8" < "3" is false but "10" < "3" is TRUE lexically) — a

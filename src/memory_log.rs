@@ -583,7 +583,10 @@ pub fn project_into(
     let memories = log.memories()?;
     let summaries = log.summaries()?;
     // The graph was called `memory-v1` until 0.10.0; that one goes for good.
-    drop_graph(store, &NamedNode::new(names.graph(crate::names::OLD_MEMORY_GRAPH))?)?;
+    drop_graph(
+        store,
+        &NamedNode::new(names.graph(crate::names::OLD_MEMORY_GRAPH))?,
+    )?;
     let g = NamedNode::new(names.memory_graph())?;
     drop_graph(store, &g)?;
     if memories.is_empty() {
@@ -663,7 +666,11 @@ mod tests {
         let two = super::projection_stamp(&repo, &bare).unwrap();
         assert_ne!(two, one, "a log that grew");
         let named = crate::names::Names::new("squad", "someone").unwrap();
-        assert_ne!(super::projection_stamp(&repo, &named).unwrap(), two, "other addresses");
+        assert_ne!(
+            super::projection_stamp(&repo, &named).unwrap(),
+            two,
+            "other addresses"
+        );
         std::fs::remove_dir_all(&repo).ok();
     }
 

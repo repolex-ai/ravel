@@ -38,7 +38,10 @@ pub fn machine_owner() -> Option<String> {
         return None; // a test never depends on whose machine runs it
     }
     let home = std::env::var_os("HOME")?;
-    let file = Path::new(&home).join(".lex").join("identity").join("owner.json");
+    let file = Path::new(&home)
+        .join(".lex")
+        .join("identity")
+        .join("owner.json");
     owner_username(&std::fs::read_to_string(file).ok()?)
 }
 
@@ -51,7 +54,9 @@ fn owner_username(owner_json: &str) -> Option<String> {
 /// A username as `ravel:author` needs it: lowercase letters and digits, no
 /// dash, so the first `-on-` in an author always ends the username.
 pub fn plain_username(s: &str) -> bool {
-    !s.is_empty() && s.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit())
+    !s.is_empty()
+        && s.bytes()
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit())
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -64,7 +69,10 @@ pub struct Names {
 fn slug(s: &str) -> bool {
     !s.is_empty()
         && s.split('-').all(|part| {
-            !part.is_empty() && part.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit())
+            !part.is_empty()
+                && part
+                    .bytes()
+                    .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit())
         })
 }
 
@@ -105,9 +113,7 @@ impl Names {
         let file = repo.join(".lex").join("repo.yml");
         let raw = std::fs::read_to_string(&file).unwrap_or_default();
         match (yml_value(&raw, "squad"), yml_value(&raw, "username")) {
-            (Some(s), Some(u)) => {
-                Self::new(&s, &u).map_err(|e| anyhow!("{}: {e}", file.display()))
-            }
+            (Some(s), Some(u)) => Self::new(&s, &u).map_err(|e| anyhow!("{}: {e}", file.display())),
             (None, None) => Ok(Self::bare()),
             (s, u) => bail!(
                 "{} has squad {s:?} and username {u:?}; it needs both or neither. \
@@ -206,7 +212,10 @@ mod tests {
     fn the_machine_owner_is_the_last_part_of_the_owner_address() {
         let j = r#"{"owner":"https://repolex.ai/7r1pl3f0rc3/goodlux/soul/Soul/goodlux","since":1}"#;
         assert_eq!(owner_username(j).as_deref(), Some("goodlux"));
-        assert_eq!(owner_username(r#"{"owner":"https://x/Soul/Not-Plain"}"#), None);
+        assert_eq!(
+            owner_username(r#"{"owner":"https://x/Soul/Not-Plain"}"#),
+            None
+        );
         assert_eq!(owner_username("{}"), None);
     }
 

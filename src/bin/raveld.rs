@@ -277,7 +277,9 @@ fn api_run(path: &str, rest: &[&str]) -> Result<ApiRun> {
     while let Some(a) = it.next() {
         match *a {
             "--within" => {
-                let v = it.next().ok_or_else(|| anyhow::anyhow!("--within needs lo-hi"))?;
+                let v = it
+                    .next()
+                    .ok_or_else(|| anyhow::anyhow!("--within needs lo-hi"))?;
                 let (lo, hi) = v
                     .split_once('-')
                     .ok_or_else(|| anyhow::anyhow!("--within is lo-hi, not {v}"))?;
@@ -285,7 +287,8 @@ fn api_run(path: &str, rest: &[&str]) -> Result<ApiRun> {
             }
             "--log" => {
                 log_dir = Some(std::path::PathBuf::from(
-                    it.next().ok_or_else(|| anyhow::anyhow!("--log needs a folder"))?,
+                    it.next()
+                        .ok_or_else(|| anyhow::anyhow!("--log needs a folder"))?,
                 ))
             }
             "--subscription" => sub = true,
@@ -294,7 +297,11 @@ fn api_run(path: &str, rest: &[&str]) -> Result<ApiRun> {
         }
     }
     let workers: usize = pos.first().map(|s| s.parse()).transpose()?.unwrap_or(8);
-    let limit: usize = pos.get(1).map(|s| s.parse()).transpose()?.unwrap_or(usize::MAX);
+    let limit: usize = pos
+        .get(1)
+        .map(|s| s.parse())
+        .transpose()?
+        .unwrap_or(usize::MAX);
     let cfg = DaemonConfig::load()?;
     let m = cfg
         .memory
@@ -337,11 +344,24 @@ fn api_run(path: &str, rest: &[&str]) -> Result<ApiRun> {
 
 /// `raveld reword-api`: see the header.
 fn reword_api(path: &str, rest: &[&str]) -> Result<()> {
-    use ravel::{memory_relive, writer::Llm};
-    let ApiRun { repo, name, log, workers, limit, within, touched, llm, .. } = api_run(path, rest)?;
+    use ravel::memory_relive;
+    let ApiRun {
+        repo,
+        name,
+        log,
+        workers,
+        limit,
+        within,
+        touched,
+        llm,
+        ..
+    } = api_run(path, rest)?;
     let llm = llm.as_ref();
     let left = memory_relive::to_reword_where(&log, within, touched)?.len();
-    println!("{name}: {left} merges in an older wording; {workers} at once, model {}", llm.model());
+    println!(
+        "{name}: {left} merges in an older wording; {workers} at once, model {}",
+        llm.model()
+    );
     let t0 = std::time::Instant::now();
     let r = memory_relive::reword_parallel(
         llm,
@@ -369,31 +389,62 @@ fn reword_api(path: &str, rest: &[&str]) -> Result<()> {
         left - r.merges,
         r.input_tokens,
         r.output_tokens,
-        r.stopped.map(|s| format!("; stopped: {s}")).unwrap_or_default()
+        r.stopped
+            .map(|s| format!("; stopped: {s}"))
+            .unwrap_or_default()
     );
     Ok(())
 }
 
 /// `raveld renote-api`: see the header.
 fn renote_api(path: &str, rest: &[&str]) -> Result<()> {
-    use ravel::{daemon::memory::soul_name, memory_extract::Speakers, memory_relive, peers::PeerIndex, writer::Llm};
-    let ApiRun { repo, name, log, workers, limit, within, llm, cfg, .. } = api_run(path, rest)?;
+    use ravel::{
+        daemon::memory::soul_name, memory_extract::Speakers, memory_relive, peers::PeerIndex,
+    };
+    let ApiRun {
+        repo,
+        name,
+        log,
+        workers,
+        limit,
+        within,
+        llm,
+        cfg,
+        ..
+    } = api_run(path, rest)?;
     let llm = llm.as_ref();
-    let todo: Vec<usize> = memory_relive::to_renote(&log, within)?.into_iter().take(limit).collect();
-    println!("{name}: {} notes judge conduct; {workers} at once, model {}", todo.len(), llm.model());
+    let todo: Vec<usize> = memory_relive::to_renote(&log, within)?
+        .into_iter()
+        .take(limit)
+        .collect();
+    println!(
+        "{name}: {} notes judge conduct; {workers} at once, model {}",
+        todo.len(),
+        llm.model()
+    );
     if todo.is_empty() {
         return Ok(());
     }
-    let souls: Vec<(std::path::PathBuf, String)> =
-        cfg.souls.iter().map(|p| (p.clone(), soul_name(p))).collect();
+    let souls: Vec<(std::path::PathBuf, String)> = cfg
+        .souls
+        .iter()
+        .map(|p| (p.clone(), soul_name(p)))
+        .collect();
     let sp = Speakers {
         agent: name.clone(),
-        peers: souls.iter().map(|s| s.1.clone()).filter(|n| *n != name).collect(),
+        peers: souls
+            .iter()
+            .map(|s| s.1.clone())
+            .filter(|n| *n != name)
+            .collect(),
         human: cfg.human.clone().unwrap_or_else(|| "human".into()),
     };
     let t0 = std::time::Instant::now();
     let convs = memory_relive::load(&repo, &sp, &PeerIndex::build(&souls))?;
-    println!("  read the conversations in {:.0}s", t0.elapsed().as_secs_f64());
+    println!(
+        "  read the conversations in {:.0}s",
+        t0.elapsed().as_secs_f64()
+    );
     let r = memory_relive::renote_parallel(
         llm,
         &repo,
@@ -419,7 +470,9 @@ fn renote_api(path: &str, rest: &[&str]) -> Result<()> {
         r.dropped,
         r.input_tokens,
         r.output_tokens,
-        r.stopped.map(|s| format!("; stopped: {s}")).unwrap_or_default()
+        r.stopped
+            .map(|s| format!("; stopped: {s}"))
+            .unwrap_or_default()
     );
     Ok(())
 }

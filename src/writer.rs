@@ -354,41 +354,6 @@ impl Llm for ClaudeCode {
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn every_harness_parses_by_name_and_a_stub_refuses_with_its_plan() {
-        for h in Harness::ALL {
-            assert_eq!(Harness::parse(h.name()).unwrap(), h);
-            assert!(!h.plan().is_empty());
-            if !h.built() {
-                let e = h.open("m").err().expect("a stub must refuse");
-                assert!(format!("{e}").contains("not built"), "{e}");
-            }
-        }
-        assert!(Harness::parse("vim").is_err());
-    }
-
-    #[test]
-    fn a_usage_limit_is_told_from_other_failures() {
-        for m in [
-            "claude -p failed: Claude AI usage limit reached|1762390800",
-            "claude -p failed: You've hit your limit · resets 3pm (America/Los_Angeles)",
-            "claude -p failed: 5-hour limit reached ∙ resets 11pm",
-        ] {
-            assert!(is_usage_limit(&anyhow!("{m}")), "{m}");
-        }
-        for m in [
-            "claude -p returned no structured output; it said: \"done\"",
-            "claude -p failed: API Error: Haiku 5.5 can't help with this.",
-        ] {
-            assert!(!is_usage_limit(&anyhow!("{m}")), "{m}");
-        }
-    }
-}
-
 /// Claude through the Anthropic API, billed per call against the account's
 /// API credits. **Not a memory writer**: the writer contract above forbids an
 /// API key, and the daemon never opens one. It exists for one job, run by
@@ -412,7 +377,14 @@ impl AnthropicApi {
 
     pub fn from_keychain(model: &str) -> Result<Self> {
         let out = std::process::Command::new("security")
-            .args(["find-generic-password", "-a", "ravel", "-s", Self::KEYCHAIN_SERVICE, "-w"])
+            .args([
+                "find-generic-password",
+                "-a",
+                "ravel",
+                "-s",
+                Self::KEYCHAIN_SERVICE,
+                "-w",
+            ])
             .output()
             .context("running `security` to read the API key")?;
         anyhow::ensure!(
@@ -421,7 +393,11 @@ impl AnthropicApi {
             Self::KEYCHAIN_SERVICE
         );
         let key: String = String::from_utf8(out.stdout)?.split_whitespace().collect();
-        anyhow::ensure!(!key.is_empty(), "the keychain entry `{}` is empty", Self::KEYCHAIN_SERVICE);
+        anyhow::ensure!(
+            !key.is_empty(),
+            "the keychain entry `{}` is empty",
+            Self::KEYCHAIN_SERVICE
+        );
         Ok(AnthropicApi {
             model: model.to_string(),
             key,
@@ -458,20 +434,67 @@ impl Llm for AnthropicApi {
             .context("calling the Anthropic API")?;
         let status = res.status();
         let v: Value = res.json().context("reading the Anthropic API's answer")?;
-        anyhow::ensure!(status.is_success(), "Anthropic API {status}: {}", v["error"]["message"]);
+        anyhow::ensure!(
+            status.is_success(),
+            "Anthropic API {status}: {}",
+            v["error"]["message"]
+        );
         if v["stop_reason"] == "refusal" {
-            anyhow::bail!("the model can't help with this (API refusal: {})", v["stop_details"]);
+            anyhow::bail!(
+                "the model can't help with this (API refusal: {})",
+                v["stop_details"]
+            );
         }
         let text = v["content"]
             .as_array()
             .and_then(|c| c.iter().find(|b| b["type"] == "text"))
             .and_then(|b| b["text"].as_str())
-            .ok_or_else(|| anyhow!("Anthropic API answer has no text: stop_reason {}", v["stop_reason"]))?;
+            .ok_or_else(|| {
+                anyhow!(
+                    "Anthropic API answer has no text: stop_reason {}",
+                    v["stop_reason"]
+                )
+            })?;
         let u = &v["usage"];
         let input = u["input_tokens"].as_u64().unwrap_or(0)
             + u["cache_read_input_tokens"].as_u64().unwrap_or(0)
             + u["cache_creation_input_tokens"].as_u64().unwrap_or(0);
         let parsed: Value = serde_json::from_str(text).context("the API's answer is not JSON")?;
         Ok((parsed, input, u["output_tokens"].as_u64().unwrap_or(0)))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_harness_parses_by_name_and_a_stub_refuses_with_its_plan() {
+        for h in Harness::ALL {
+            assert_eq!(Harness::parse(h.name()).unwrap(), h);
+            assert!(!h.plan().is_empty());
+            if !h.built() {
+                let e = h.open("m").err().expect("a stub must refuse");
+                assert!(format!("{e}").contains("not built"), "{e}");
+            }
+        }
+        assert!(Harness::parse("vim").is_err());
+    }
+
+    #[test]
+    fn a_usage_limit_is_told_from_other_failures() {
+        for m in [
+            "claude -p failed: Claude AI usage limit reached|1762390800",
+            "claude -p failed: You've hit your limit · resets 3pm (America/Los_Angeles)",
+            "claude -p failed: 5-hour limit reached ∙ resets 11pm",
+        ] {
+            assert!(is_usage_limit(&anyhow!("{m}")), "{m}");
+        }
+        for m in [
+            "claude -p returned no structured output; it said: \"done\"",
+            "claude -p failed: API Error: Haiku 5.5 can't help with this.",
+        ] {
+            assert!(!is_usage_limit(&anyhow!("{m}")), "{m}");
+        }
     }
 }
