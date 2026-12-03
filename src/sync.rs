@@ -1574,6 +1574,7 @@ fn sibling_slugs_in(projects: &Path, current: &Path, mirror: &Path) -> Result<Ve
         .filter_map(|p| p.strip_prefix(current).ok().map(Path::to_path_buf))
         .collect();
 
+    let current_on_disk = std::fs::canonicalize(current).ok();
     let mut out = Vec::new();
     for entry in std::fs::read_dir(projects)? {
         let dir = entry?.path();
@@ -1583,7 +1584,14 @@ fn sibling_slugs_in(projects: &Path, current: &Path, mirror: &Path) -> Result<Ve
         let Some(name) = dir.file_name().and_then(|n| n.to_str()) else {
             continue;
         };
-        if name == current_name {
+        // A second name for the current directory is not a second directory:
+        // on a filesystem that ignores case, the slug as the disk spells it
+        // and the slug built from the repo's path can differ only in case.
+        let same_place = match (std::fs::canonicalize(&dir), &current_on_disk) {
+            (Ok(d), Some(c)) => &d == c,
+            _ => false,
+        };
+        if name == current_name || same_place {
             continue;
         }
         let all: Vec<PathBuf> = walk_jsonl(&dir);
@@ -2807,6 +2815,26 @@ mod tests {
     /// so health said "already mirrored" while the mirror fell behind. The
     /// scan must compare BYTES, walk nested subagent files, honour a
     /// date-prefixed backfill copy, and let a just-written file count as live.
+    #[cfg(unix)]
+    #[test]
+    fn the_current_directory_under_another_name_is_not_a_sibling() {
+        let base = std::env::temp_dir().join("ravel-sync-test-sibling-same-place");
+        let _ = fs::remove_dir_all(&base);
+        let projects = base.join("projects");
+        let current = projects.join("-path-soul");
+        let mirror = base.join("mirror");
+        fs::create_dir_all(&current).unwrap();
+        fs::create_dir_all(&mirror).unwrap();
+        fs::write(current.join("s1.jsonl"), "a\n").unwrap();
+        fs::write(mirror.join("s1.jsonl"), "a\n").unwrap();
+        std::os::unix::fs::symlink(&current, projects.join("-other-name-soul")).unwrap();
+
+        assert!(sibling_slugs_in(&projects, &current, &mirror)
+            .unwrap()
+            .is_empty());
+        let _ = fs::remove_dir_all(&base);
+    }
+
     #[test]
     fn sibling_scan_counts_bytes_not_names() {
         let base = std::env::temp_dir().join("ravel-sync-test-sibling-bytes");
