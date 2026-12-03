@@ -267,23 +267,57 @@ async fn topology_measure(
     ))
 }
 
+#[derive(serde::Deserialize)]
+struct TopologyWindow {
+    from_turn: Option<u64>,
+    turns: Option<u64>,
+}
+
 /// One of the four views of a conversation's stored findings (`turns`,
-/// `mentions`, `relations`, `status`), as SPARQL results.
+/// `mentions`, `relations`, `status`), as SPARQL results. `?from_turn=N`
+/// and `?turns=K` keep the rows of K turns starting at `turn_index` N.
+/// `latest` in place of the id names the soul's newest conversation.
 async fn topology_read(
     State(d): State<Shared>,
     Path((org, store, conversation, which)): Path<(String, String, String, String)>,
+    Query(w): Query<TopologyWindow>,
 ) -> Result<Response, ApiError> {
+    use crate::topology_store::{TopologyQuery, Window};
     let soul = d.soul_named(&org, &store).map_err(not_found)?.clone();
-    let query = crate::topology_store::TopologyQuery::named(&which).ok_or_else(|| {
+    let query = TopologyQuery::named(&which).ok_or_else(|| {
         not_found(format!(
             "no topology view {which:?}; there are turns, mentions, relations and status"
         ))
     })?;
+    let window = (w.from_turn.is_some() || w.turns.is_some()).then(|| Window {
+        from_turn: w.from_turn.unwrap_or(0),
+        turns: w.turns.unwrap_or(u64::MAX),
+    });
     let names = crate::names::Names::for_soul(&soul.path).map_err(internal)?;
-    let (a, _) = ask(soul, query.sparql(&names, &conversation)).await?;
-    let Answer::Results(v) = a else {
-        return Err(internal("a topology view did not return rows"));
+    let conversation = if conversation == "latest" {
+        let (a, _) = ask(
+            soul.clone(),
+            crate::topology_store::newest_conversation_sparql(),
+        )
+        .await?;
+        let Answer::Results(v) = a else {
+            return Err(internal(
+                "the newest conversation did not come back as rows",
+            ));
+        };
+        crate::topology_store::newest_conversation_in(&names, &v).map_err(not_found)?
+    } else {
+        conversation
     };
+    let mut answers = Vec::new();
+    for text in query.queries(&names, &conversation, window.is_some()) {
+        let (a, _) = ask(soul.clone(), text).await?;
+        let Answer::Results(v) = a else {
+            return Err(internal("a topology view did not return rows"));
+        };
+        answers.push(v);
+    }
+    let v = query.assemble(answers, window).map_err(internal)?;
     let mut resp = (StatusCode::OK, v.to_string()).into_response();
     resp.headers_mut().insert(
         axum::http::header::CONTENT_TYPE,

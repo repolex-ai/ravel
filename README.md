@@ -130,8 +130,15 @@ GET /ravel/<squad>/<username>/topology/<conversation-id>/relations
 GET /ravel/<squad>/<username>/topology/<conversation-id>/status
 ```
 
+`latest` in place of the conversation id reads the soul's newest conversation.
 Offsets in `mentions` and `relations` are Unicode code points, half open,
 into the turn's text.
+
+A viewer that draws a few turns at a time asks for only those: add
+`?from_turn=<n>&turns=<k>` to `turns`, `mentions` or `relations` and the
+answer holds the rows of `k` turns starting at `turn_index` `n`, which counts
+the measured turns from 1. A relation belongs to the turn that said it, even
+when one of its ends is in an earlier turn.
 
 ## The biography, and optmem
 
