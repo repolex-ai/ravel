@@ -104,8 +104,8 @@ USAGE:
       the graph layout a query must name, and three queries that work as
       written. About 4,000 characters. Read it before a first query.
 
-<soul> = which soul: its six-character id (from `ravel souls`), or a path
-inside its folder. Leave it off for the soul whose folder you are in.
+<soul> = which soul: its username or squad/username (from `ravel souls`),
+or a path inside its folder. Leave it off for the soul whose folder you are in.
 
 Config: {config}
 ";
