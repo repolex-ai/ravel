@@ -42,16 +42,17 @@ cp config.example.yml ~/.config/ravel/config.yml   # edit the souls: list
 
 ## Quick start
 
-Commands default to the soul repository you are currently in. To query or inspect another soul from anywhere, pass its six-character genesis ID or repository path (`ravel <command> <soul>`).
+Commands default to the soul repository you are currently in. To query or inspect another soul from anywhere, pass its username, its `squad/username`, or its repository path (`ravel <command> <soul>`).
 
 ```sh
 # 1. Any command starts the daemon if it is not running, then answers.
 ravel
-# raveld is RUNNING — pid 52756, up 0h 00m 10s, version 0.5.0, 20 on http://127.0.0.1:7881
+# raveld is RUNNING — pid 4242, up 0h 00m 10s, version 0.16.2, 3 on http://127.0.0.1:7881
 #   memory: written by claude-code (claude-haiku-5-5) on the subscription, every 10 min
-#   9bdf2a  /Volumes/f00/repos/7R1PL3F0RC3/spaceGOAT
-#       last pass 2026-10-04T16:11:50-07:00  mirrored 1 (unchanged 589), ingested 1 session(s) ...
-#       memory 2026-10-04 16:10: 9 notes and 7 merges from 63 turns
+#   my-squad/ada  /home/me/souls/ada
+#       last pass 2026-01-15T09:30:05-08:00  mirrored 1 (unchanged 40), ingested 1 session(s) (40 skipped), 3 turns; agy 0 conversation(s)
+#       addresses start https://repolex.ai/my-squad/ada/ravel/
+#       memory 2026-01-15 09:20: 2 notes and 3 merges from 12 turns
 
 # 2. Inside a soul repo: its backup's health, its store, its memory. Exit 1 means look.
 ravel status
@@ -61,9 +62,15 @@ ravel status
 ravel sparql help
 ravel sparql 'SELECT (COUNT(DISTINCT ?t) AS ?turns) WHERE { GRAPH ?g { ?t a <https://repolex.ai/ontology/ravel/Turn> } }'
 
-# 4. Another soul, by its six-character id or a path
-ravel status 700c5b
-ravel status ~/repos/SQUAD/lUX
+# 4. Another soul, by its username, its squad/username, or a path
+ravel status ada
+ravel status my-squad/ada
+ravel status ~/souls/ada
+
+#    Stored queries: Query documents saved in the soul or delivered by a kit.
+#    `ravel query` alone lists them; run one by its id.
+ravel query
+ravel query '<soul/Query/turns-on-day>' day=2026-01-15
 
 # 5. List all registered souls and sync status
 ravel souls
@@ -91,10 +98,10 @@ it, and import the folder into the soul it belongs to:
 # Inside the soul repo:
 ravel import ~/Downloads/data-2026-04-06-10-54-07-batch-0000
 
-# Or from anywhere, passing the soul ID or path first:
-ravel import 9bdf2a ~/Downloads/data-2026-04-06-10-54-07-batch-0000
-# [ravel import] 9bdf2a data-2026-04-06-10-54-07-batch-0000: copied (4 file(s), 267818192 bytes)
-# [ravel import] 9bdf2a claude.ai: 1 export(s) → ingested 1431 conversation(s), 31353 turns (0 already current)
+# Or from anywhere, passing the soul's username or path first:
+ravel import ada ~/Downloads/data-2026-04-06-10-54-07-batch-0000
+# [ravel import] my-squad/ada data-2026-04-06-10-54-07-batch-0000: copied (4 file(s), 1048576 bytes)
+# [ravel import] my-squad/ada claude.ai: 1 export(s) → ingested 120 conversation(s), 2400 turns (0 already current)
 ```
 
 The export is copied byte for byte into `.ravel/_ignore/transcripts/claude-ai/`.
@@ -114,7 +121,7 @@ to a new one, which opened questions, which took something back.
 ravel topology latest
 
 # A named conversation, with mentions found by the GLiNER2 model Iris serves:
-ravel topology 9bdf2a <conversation-id> --gliner
+ravel topology ada <conversation-id> --gliner
 ```
 
 Only turns somebody wrote are measured; tool output is left out. The findings
@@ -167,7 +174,7 @@ closely as ravel can, but it is an adaptation, not OptMem itself. The full guide
   shown word for word, older ones through their merges.
 - **The graph.** Every note and every merge is a `ravel:Memory`. A note links
   to each conversation turn it rests on, and a merge links to its two halves,
-  all with `git-lex:relatedToId`.
+  all with `ravel:relatedToId`.
 
 ```sh
 ravel biography          # the whole story, read at wake: optmem's index today
@@ -179,14 +186,14 @@ ravel optmem recall kohya    # where a word appears across the soul's life
 ```
 
 ```
-# 4RX (d5af17): biography
+# ada (my-squad/ada): biography
 
 ## optmem: ravel's adaptation of OptMem, the memory architecture by Victor Taelin (https://github.com/VictorTaelin/OptMem)
 42 notes, 39 merges. Open a line by its label: `ravel optmem open <label>`.
-#0-31 Kira: parser; me: forx+storage. IRI repolex.ai/r/{org}/{repo}/{phase}/{sha}. Repolex core never public-runner; …
+#0-31 Built the order importer with the human; CSV first, then the API. Store is SQLite, one file per shop. …
 #32-39 …
-#40 2026-09-07 actix-web -> bytes 1,138 call edges, actix-web -> http 426, rlex -> actix-web 16, …
-#41 2026-09-07 My repo and release counts drifted across reports (19, 29, 24, 26). Quote quad totals, …
+#40 2026-01-14 Import of 1,200 orders took 4 s after the index on order_date; before it, 90 s. …
+#41 2026-01-14 The human wants totals in cents, never floats. Checked every sum column; two were floats, fixed. …
 ```
 
 The lines are OptMem's own format: `#i date text` for a note and `#lo-hi
@@ -299,15 +306,17 @@ failure:
 │   ├── stream.json                       how many turns the reader's stream held at the last pass
 │   └── usage.tsv                         tokens per model call
 └── oxigraph/                             the graph: one named graph per transcript,
-                                          plus memory-v1 for the memory index
+                                          plus optmem for the memory index
 
 ~/.config/ravel/config.yml                daemon config: port, interval, souls, the human's name
 ~/.config/ravel/raveld.log                log output from detached daemon (capped at 100 MB)
 ```
 
-A soul's id is the first six characters of its repository's genesis commit —
-the same id git-lex, pan, Horae and Syrinx use for it. It is derived, never
-typed in.
+A soul is named by its squad and its username, `squad/username`, read from
+the repository's `.lex/repo.yml`. The same name starts every address in its
+graph (`https://repolex.ai/<squad>/<username>/ravel/…`) and every raveld
+route for it (`/ravel/<squad>/<username>/…`). On the command line the
+username alone is enough when only one soul has it.
 
 ## How a pass works
 
@@ -348,12 +357,12 @@ nothing in ravel refers to git-lex's vocabulary.
 
 Of `ravel.ttl`: the The copy shipped in
 [git-lex-kit-ravel](https://github.com/repolex-ai/git-lex-kit-ravel) must be
-byte-identical; CI checks it on every push, along with the six graph-only
+byte-identical; CI checks it on every push, along with the seven graph-only
 properties the kit checker would otherwise call errors.
 
-The store partitions data into named graphs under `https://repolex.ai/ravel/NamedGraph/`:
+The store partitions data into named graphs under `https://repolex.ai/<squad>/<username>/ravel/NamedGraph/`:
 - **Transcripts**: Each transcript has its own named graph (`<…/NamedGraph/<transcript_id>>`) containing `ravel:Turn` nodes linked by `ravel:parentTurn`.
-- **Memory**: projected into `<https://repolex.ai/ravel/NamedGraph/memory-v1>`.
+- **Memory**: projected into `<…/NamedGraph/optmem>`.
   - Every node is a `ravel:Memory`, carrying `ravel:memoryId`,
     `ravel:memoryLevel` (0 for a note, k for a block of 2^k notes),
     `ravel:logStart` and `ravel:logEnd` (its positions in OptMem's log),
