@@ -478,6 +478,39 @@ fn place_of(cwd: &str, here: &Path, others: &[PathBuf]) -> Place {
     Place::Nowhere
 }
 
+/// The turns of mirror file `name` (its path under the Claude Code mirror)
+/// that belong to another soul, by what this soul's last pass recorded: all
+/// turns not taken here, for a file handed over from another soul; the turns
+/// taken in another soul's folder, for this soul's own file. `None` for a file
+/// that holds only this soul's turns, which is nearly every file.
+pub(crate) fn turns_of_other_souls(
+    repo: &Path,
+    name: &str,
+) -> Option<std::collections::HashSet<String>> {
+    let manifest = read_manifest(repo);
+    let handed = manifest.contains_key(&format!("handed:{name}"));
+    let away_key = format!("foreign:{name} ");
+    let away: Vec<PathBuf> = manifest
+        .keys()
+        .filter_map(|k| k.strip_prefix(&away_key).map(PathBuf::from))
+        .collect();
+    if !handed && away.is_empty() {
+        return None;
+    }
+    let text = std::fs::read_to_string(repo.join(TRANSCRIPTS_SUBDIR).join(name)).ok()?;
+    Some(
+        sittings(&text)
+            .into_iter()
+            .filter(|(_, cwd)| match place_of(cwd, repo, &away) {
+                Place::Here => false,
+                Place::Other(_) => true,
+                Place::Nowhere => handed,
+            })
+            .map(|(id, _)| id)
+            .collect(),
+    )
+}
+
 /// Whether a stretch of transcript names one of `others` as its `cwd`: a
 /// cheap test before the stretch is read for [`sittings`].
 fn names_another_soul(jsonl: &str, others: &[PathBuf]) -> bool {
@@ -3350,6 +3383,18 @@ mod moved_session_tests {
         assert_eq!(turn_ids(&a), vec![id(1), id(2)]);
         assert!(turn_ids(&b).contains(&id(7)));
 
+        // The memory reader of each soul is told the other soul's turns.
+        let theirs = |repo: &Path| {
+            let mut v: Vec<String> = turns_of_other_souls(repo, "s1.jsonl")
+                .unwrap()
+                .into_iter()
+                .collect();
+            v.sort();
+            v
+        };
+        assert_eq!(theirs(&a), vec![id(3), id(4), id(5), id(6), id(7)]);
+        assert_eq!(theirs(&b), vec![id(1), id(2)]);
+
         fs::remove_dir_all(&base).ok();
     }
 
@@ -3379,6 +3424,7 @@ mod moved_session_tests {
         let st = sync_soul_among(&a, Some(&src), &nb).unwrap();
         assert_eq!(st.turns, 1, "only the new line is read");
         assert!(st.handed_out.is_empty());
+        assert!(turns_of_other_souls(&a, "s.jsonl").is_none());
         fs::remove_dir_all(&base).ok();
     }
 }
