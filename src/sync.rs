@@ -454,28 +454,64 @@ enum Place {
 }
 
 /// Where `cwd` lies: in `here`, in one of `others`, or in no soul's folder.
-/// Compared without regard to case, and through symlinks when the folder
-/// still exists, because the disk ignores case and repos have moved behind
-/// links.
+/// Every path is compared both as written and with its links resolved,
+/// because repos are reached through a link as well as directly, and without
+/// regard to case, because this disk ignores case. When one soul's folder
+/// lies inside another's, the deeper folder wins.
 fn place_of(cwd: &str, here: &Path, others: &[PathBuf]) -> Place {
-    let inside = |c: &str, f: &Path| {
-        let f = f.to_string_lossy().to_lowercase();
-        let f = f.trim_end_matches('/');
-        c == f || c.starts_with(&format!("{f}/"))
+    let forms = |p: &Path| -> Vec<String> {
+        let mut v = vec![p.to_string_lossy().to_lowercase()];
+        if let Ok(real) = std::fs::canonicalize(p) {
+            v.push(real.to_string_lossy().to_lowercase());
+        }
+        v.iter_mut().for_each(|f| {
+            while f.len() > 1 && f.ends_with('/') {
+                f.pop();
+            }
+        });
+        v
     };
-    let mut forms = vec![cwd.to_lowercase()];
-    if let Ok(real) = std::fs::canonicalize(cwd) {
-        forms.push(real.to_string_lossy().to_lowercase());
-    }
-    for c in &forms {
-        if inside(c, here) {
-            return Place::Here;
+    let cwd_forms = forms(Path::new(cwd));
+    // How deep `folder` matches `cwd`, if it holds it at all.
+    let depth = |folder: &Path| -> Option<usize> {
+        let fs = forms(folder);
+        cwd_forms
+            .iter()
+            .flat_map(|c| fs.iter().map(move |f| (c, f)))
+            .filter(|(c, f)| c == f || c.starts_with(&format!("{f}/")))
+            .map(|(_, f)| f.len())
+            .max()
+    };
+    let mut best: Option<(usize, Place)> = depth(here).map(|d| (d, Place::Here));
+    for (i, o) in others.iter().enumerate() {
+        if let Some(d) = depth(o) {
+            if best.as_ref().is_none_or(|(b, _)| d > *b) {
+                best = Some((d, Place::Other(i)));
+            }
         }
-        if let Some(i) = others.iter().position(|o| inside(c, o)) {
-            return Place::Other(i);
-        }
     }
-    Place::Nowhere
+    best.map_or(Place::Nowhere, |(_, p)| p)
+}
+
+/// Whether a stretch of transcript was taken, even in part, in one of
+/// `others`: each distinct `cwd` it names is placed, so a folder reached
+/// through a link is found as well as one named directly.
+fn names_another_soul(jsonl: &str, here: &Path, others: &[PathBuf]) -> bool {
+    if others.is_empty() {
+        return false;
+    }
+    let mut seen = std::collections::HashSet::new();
+    let mut rest = jsonl;
+    while let Some(i) = rest.find("\"cwd\":\"") {
+        rest = &rest[i + 7..];
+        let Some(end) = rest.find('"') else { break };
+        let cwd = &rest[..end];
+        if seen.insert(cwd) && matches!(place_of(cwd, here, others), Place::Other(_)) {
+            return true;
+        }
+        rest = &rest[end..];
+    }
+    false
 }
 
 /// The turns of mirror file `name` (its path under the Claude Code mirror)
@@ -498,27 +534,23 @@ pub(crate) fn turns_of_other_souls(
         return None;
     }
     let text = std::fs::read_to_string(repo.join(TRANSCRIPTS_SUBDIR).join(name)).ok()?;
+    let mut places: std::collections::HashMap<String, Place> = Default::default();
     Some(
         sittings(&text)
             .into_iter()
-            .filter(|(_, cwd)| match place_of(cwd, repo, &away) {
-                Place::Here => false,
-                Place::Other(_) => true,
-                Place::Nowhere => handed,
+            .filter(|(_, cwd)| {
+                match places
+                    .entry(cwd.clone())
+                    .or_insert_with(|| place_of(cwd, repo, &away))
+                {
+                    Place::Here => false,
+                    Place::Other(_) => true,
+                    Place::Nowhere => handed,
+                }
             })
             .map(|(id, _)| id)
             .collect(),
     )
-}
-
-/// Whether a stretch of transcript names one of `others` as its `cwd`: a
-/// cheap test before the stretch is read for [`sittings`].
-fn names_another_soul(jsonl: &str, others: &[PathBuf]) -> bool {
-    let low = jsonl.to_lowercase();
-    others.iter().any(|o| {
-        let f = o.to_string_lossy().to_lowercase();
-        low.contains(&format!("\"cwd\":\"{}", f.trim_end_matches('/')))
-    })
 }
 
 /// The events of transcript `id` that no other transcript in the store holds.
@@ -1338,7 +1370,7 @@ pub fn sync_soul_among(
                     continue;
                 }
             };
-            let mixed = mixed || names_another_soul(&unread.text, &nb.others);
+            let mixed = mixed || names_another_soul(&unread.text, repo, &nb.others);
             if mixed && unread.from > 0 {
                 unread = match read_unread(&path, 0) {
                     Ok(u) => u,
@@ -1372,16 +1404,23 @@ pub fn sync_soul_among(
             let mut events = events;
             if mixed {
                 let at = sittings(&unread.text);
+                let mut places: std::collections::HashMap<&str, Place> = Default::default();
+                for cwd in at.values() {
+                    places
+                        .entry(cwd.as_str())
+                        .or_insert_with(|| place_of(cwd, repo, &nb.others));
+                }
                 let mut away = std::collections::BTreeSet::new();
                 events.retain(|e| {
                     let place = at
                         .get(&e.event_id)
-                        .map_or(Place::Nowhere, |c| place_of(c, repo, &nb.others));
+                        .and_then(|c| places.get(c.as_str()))
+                        .unwrap_or(&Place::Nowhere);
                     match place {
                         Place::Here => true,
                         Place::Nowhere => !handed,
                         Place::Other(i) => {
-                            away.insert(nb.others[i].clone());
+                            away.insert(nb.others[*i].clone());
                             false
                         }
                     }
@@ -3395,6 +3434,63 @@ mod moved_session_tests {
         assert_eq!(theirs(&a), vec![id(3), id(4), id(5), id(6), id(7)]);
         assert_eq!(theirs(&b), vec![id(1), id(2)]);
 
+        fs::remove_dir_all(&base).ok();
+    }
+
+    #[test]
+    fn a_soul_reached_through_a_link_is_still_that_soul() {
+        let base = std::env::temp_dir().join(format!("ravel-linked-{}", std::process::id()));
+        fs::remove_dir_all(&base).ok();
+        for d in ["real/soul-a/.git", "real/soul-b/.git", "sessions-a"] {
+            fs::create_dir_all(base.join(d)).unwrap();
+        }
+        std::os::unix::fs::symlink(base.join("real"), base.join("link")).unwrap();
+        let a = fs::canonicalize(base.join("real/soul-a")).unwrap();
+        let b = fs::canonicalize(base.join("real/soul-b")).unwrap();
+        // The session names soul B through the link.
+        let b_by_link = base.join("link/soul-b");
+        let src = base.join("sessions-a");
+        fs::write(
+            src.join("s.jsonl"),
+            [
+                prompt(1, &a),
+                reply(2, &a),
+                prompt(3, &b_by_link),
+                reply(4, &b_by_link),
+            ]
+            .concat(),
+        )
+        .unwrap();
+        let nb = Neighbours {
+            others: vec![b.clone()],
+            handed: vec![],
+        };
+        let st = sync_soul_among(&a, Some(&src), &nb).unwrap();
+        assert_eq!(turn_ids(&a), vec![id(1), id(2)]);
+        assert_eq!(st.handed_out.len(), 1);
+        fs::remove_dir_all(&base).ok();
+    }
+
+    #[test]
+    fn the_deeper_soul_folder_wins() {
+        let base = std::env::temp_dir().join(format!("ravel-nested-{}", std::process::id()));
+        fs::remove_dir_all(&base).ok();
+        fs::create_dir_all(base.join("outer/inner")).unwrap();
+        let outer = fs::canonicalize(base.join("outer")).unwrap();
+        let inner = fs::canonicalize(base.join("outer/inner")).unwrap();
+        let cwd = inner.join("src");
+        assert_eq!(
+            place_of(&cwd.to_string_lossy(), &outer, std::slice::from_ref(&inner)),
+            Place::Other(0)
+        );
+        assert_eq!(
+            place_of(
+                &outer.to_string_lossy(),
+                &outer,
+                std::slice::from_ref(&inner)
+            ),
+            Place::Here
+        );
         fs::remove_dir_all(&base).ok();
     }
 
