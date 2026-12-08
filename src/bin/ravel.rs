@@ -350,7 +350,7 @@ fn status(cfg: &DaemonConfig, client: &Client) -> Result<()> {
     let h = client.health()?;
     let up = h["uptime_secs"].as_u64().unwrap_or(0);
     println!(
-        "raveld is RUNNING — pid {}, up {}h {:02}m {:02}s, version {}, {} on {}",
+        "raveld is RUNNING — pid {}, up {}h {:02}m {:02}s, version {}, {} passes, on {}",
         h["pid"].as_u64().unwrap_or(0),
         up / 3600,
         (up % 3600) / 60,
