@@ -33,7 +33,15 @@ git clone https://github.com/repolex-ai/ravel.git
 cd ravel && cargo install --path . --locked     # installs raveld and ravel
 ```
 
-Then tell it which souls to look after:
+Then tell it which souls to look after. A soul is a git repository whose
+`.lex/repo.yml` names it with two keys, `squad` and `username`
+([git-lex](https://github.com/repolex-ai/git-lex) writes that file; by hand,
+two lines are enough):
+
+```yaml
+squad: my-squad
+username: ada
+```
 
 ```sh
 mkdir -p ~/.config/ravel
@@ -47,7 +55,7 @@ Commands default to the soul repository you are currently in. To query or inspec
 ```sh
 # 1. Any command starts the daemon if it is not running, then answers.
 ravel
-# raveld is RUNNING — pid 4242, up 0h 00m 10s, version 0.16.2, 3 on http://127.0.0.1:7881
+# raveld is RUNNING — pid 4242, up 0h 00m 10s, version 0.16.4, 2 passes, on http://127.0.0.1:7881
 #   memory: written by claude-code (claude-haiku-5-5) on the subscription, every 10 min
 #   my-squad/ada  /home/me/souls/ada
 #       last pass 2026-01-15T09:30:05-08:00  mirrored 1 (unchanged 40), ingested 1 session(s) (40 skipped), 3 turns; agy 0 conversation(s)
@@ -67,8 +75,10 @@ ravel status ada
 ravel status my-squad/ada
 ravel status ~/souls/ada
 
-#    Stored queries: Query documents saved in the soul or delivered by a kit.
-#    `ravel query` alone lists them; run one by its id.
+#    Stored queries: Markdown documents of class Query, kept in the soul
+#    repository (under Soul/Query/) or delivered there by a git-lex kit.
+#    `ravel query` alone lists the ones this soul has; run one by its id.
+#    A soul with none still has `ravel sparql`.
 ravel query
 ravel query '<soul/Query/turns-on-day>' day=2026-01-15
 
@@ -182,7 +192,7 @@ ravel optmem                 # what optmem is, where this soul's stands; short
 ravel optmem wake            # optmem's index alone, to get your bearings again
 ravel optmem open 16-31      # a merged block, opened into its two halves
 ravel optmem open '#12'      # a note, with the turns it rests on
-ravel optmem recall kohya    # where a word appears across the soul's life
+ravel optmem recall sqlite   # where a word appears across the soul's life
 ```
 
 ```
@@ -238,7 +248,7 @@ soul per pass and only after any new turns:
 ```yaml
 memory:
   writer: claude-code
-  reword: [h4nk, w0z]   # or on, or off (the default)
+  reword: [ada, grace]   # usernames; or on, or off (the default)
 ```
 
 A first pass catches up the whole past, so a new soul's memory is built the
@@ -306,7 +316,9 @@ failure:
 │   ├── stream.json                       how many turns the reader's stream held at the last pass
 │   └── usage.tsv                         tokens per model call
 └── oxigraph/                             the graph: one named graph per transcript,
-                                          plus optmem for the memory index
+                                          optmem for the memory index, and one
+                                          <conversation>--spectral-spo graph per
+                                          conversation `ravel topology` measured
 
 ~/.config/ravel/config.yml                daemon config: port, interval, souls, the human's name
 ~/.config/ravel/raveld.log                log output from detached daemon (capped at 100 MB)
@@ -320,7 +332,8 @@ username alone is enough when only one soul has it.
 
 ## How a pass works
 
-Every `interval_secs`, for each soul in the config:
+Every `interval_secs` (30 seconds unless the config says otherwise), for each
+soul in the config:
 
 1. **Mirror.** Copy any session file that is new or has grown since the last
    pass. A copy is never shrunk: if the source is smaller than the mirror, the
@@ -328,14 +341,20 @@ Every `interval_secs`, for each soul in the config:
 2. **Ingest.** For each mirrored file that changed since its last ingest,
    parse the dialect into turns and replace that transcript's named graph.
    Deterministic identifiers make this idempotent.
-3. **Read.** Readers run over the turns and record what they claim — today,
-   the emojikeys a conversation carried.
+3. **Read.** Readers run over the turns and record what they claim. Today
+   there is one: it finds emojikeys, short runs of emoji some agents write to
+   mark their state at a point in a conversation.
+
+Memory is a separate, slower step, on only when the config has a `memory:`
+block. Every ten minutes raveld hands each soul's unread turns to the writer
+(see "Keeping it up to date" above). A pass never waits for it.
 
 One conversation that cannot be parsed is reported and skipped; the rest of
 the soul is still synced.
 
 Three dialects: Claude Code (`~/.claude/projects/<slug>/*.jsonl`, one file per
-session), Gemini/Antigravity (`~/.gemini/antigravity-cli/`, one directory per
+session; `<slug>` is the soul repository's absolute path with every `/`
+written as `-`, which is how Claude Code names the folder), Gemini/Antigravity (`~/.gemini/antigravity-cli/`, one directory per
 conversation, attributed to a soul through `history.jsonl`), and claude.ai
 exports (imported, never watched). The turn spine is the same for all three;
 a claude.ai `human` turn is projected as `user`, the value Claude Code uses.
@@ -355,13 +374,16 @@ beside it as `ontology/subtexture/subtexture.ttl`. Ravel keeps its own
 namespace in stored data and bridges to the base with `owl:equivalentProperty`;
 nothing in ravel refers to git-lex's vocabulary.
 
-Of `ravel.ttl`: the The copy shipped in
+Of `ravel.ttl`: the copy shipped in
 [git-lex-kit-ravel](https://github.com/repolex-ai/git-lex-kit-ravel) must be
 byte-identical; CI checks it on every push, along with the seven graph-only
 properties the kit checker would otherwise call errors.
 
 The store partitions data into named graphs under `https://repolex.ai/<squad>/<username>/ravel/NamedGraph/`:
 - **Transcripts**: Each transcript has its own named graph (`<…/NamedGraph/<transcript_id>>`) containing `ravel:Turn` nodes linked by `ravel:parentTurn`.
+- **Topology**: what `ravel topology` found in one conversation, in
+  `<…/NamedGraph/<conversation_id>--spectral-spo>`, a `ravel:ReaderGraph`.
+  Reading the transcript in again never clears it.
 - **Memory**: projected into `<…/NamedGraph/optmem>`.
   - Every node is a `ravel:Memory`, carrying `ravel:memoryId`,
     `ravel:memoryLevel` (0 for a note, k for a block of 2^k notes),
