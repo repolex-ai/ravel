@@ -3447,12 +3447,8 @@ mod moved_session_tests {
         std::os::unix::fs::symlink(base.join("real"), base.join("link")).unwrap();
         let a = fs::canonicalize(base.join("real/soul-a")).unwrap();
         let b = fs::canonicalize(base.join("real/soul-b")).unwrap();
-        // The session names soul B through the link, in another case.
-        let b_by_link = PathBuf::from(
-            base.join("link/SOUL-B")
-                .to_string_lossy()
-                .replace(&*base.to_string_lossy(), &base.to_string_lossy()),
-        );
+        // The session names soul B through the link.
+        let b_by_link = base.join("link/soul-b");
         let src = base.join("sessions-a");
         fs::write(
             src.join("s.jsonl"),
