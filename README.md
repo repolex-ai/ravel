@@ -406,8 +406,9 @@ and ends in `verdict: OK`.
 For a page or a script, `GET /ravel/health` answers from memory alone, so it
 answers at once even while raveld is working. It says whether raveld is busy
 and with what (`busy`, `doing`), how much work finished in the last two hours
-and how much of it failed (`last2h`, in total and by kind: `sync`, `memory`,
-`topology`, `import`, `request`), and how big the stores are on disk
+and how much of it failed (`last2h`: totals, 24 five-minute buckets, mean, 95th percentile and
+longest time, and the totals again by kind: `sync`, `memory`, `topology`,
+`import`, `request`), and how big the stores are on disk
 (`store_bytes`, measured every ten minutes).
 
 ## Development
