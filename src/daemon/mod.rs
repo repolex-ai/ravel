@@ -95,6 +95,9 @@ pub struct SoulState {
     pub last_error: Option<String>,
     pub passes: u64,
     pub last: Option<SyncSummary>,
+    /// Bytes the soul's store holds on disk, as last measured by
+    /// [`Daemon::measure_stores`]. `None` until the first measure.
+    pub store_bytes: Option<u64>,
 }
 
 pub struct Daemon {
@@ -237,10 +240,13 @@ impl Daemon {
         let outcome = {
             let _g = self.gate.lock().await;
             let path = soul.path.clone();
-            let _d = doing::now(format!("import into {}", path.display()));
-            tokio::task::spawn_blocking(move || sync::import_claude_ai(&path, &src))
+            let mut d = doing::counted("import", format!("import into {}", path.display()));
+            let r = tokio::task::spawn_blocking(move || sync::import_claude_ai(&path, &src))
                 .await
-                .map_err(|e| anyhow!("import task panicked: {e}"))??
+                .map_err(|e| anyhow!("import task panicked: {e}"))
+                .and_then(|r| r);
+            d.outcome(&r);
+            r?
         };
         log(format!("{}: import {outcome:?}", soul.id));
         let summary = self.sync_one(&soul.id, None).await?;
@@ -258,12 +264,18 @@ impl Daemon {
         let soul = self.soul(id)?.clone();
         let _g = self.gate.lock().await;
         let path = soul.path.clone();
-        let _d = doing::now(format!("topology of {conversation} in {}", path.display()));
-        tokio::task::spawn_blocking(move || {
+        let mut d = doing::counted(
+            "topology",
+            format!("topology of {conversation} in {}", path.display()),
+        );
+        let r = tokio::task::spawn_blocking(move || {
             crate::topology_store::measure_conversation(&path, &conversation, &finder)
         })
         .await
-        .map_err(|e| anyhow!("topology task panicked: {e}"))?
+        .map_err(|e| anyhow!("topology task panicked: {e}"))
+        .and_then(|r| r);
+        d.outcome(&r);
+        r
     }
 
     /// Run one pass over one soul. Serialized: a second caller waits.
@@ -278,11 +290,13 @@ impl Daemon {
         let soul = self.soul(id)?.clone();
         let _g = self.gate.lock().await;
         let path = soul.path.clone();
-        let _d = doing::now(format!("sync pass over {}", path.display()));
+        let mut d = doing::counted("sync", format!("sync pass over {}", path.display()));
         let res =
             tokio::task::spawn_blocking(move || sync::sync_soul(&path, sessions_src.as_deref()))
                 .await
                 .map_err(|e| anyhow!("sync task panicked: {e}"))?;
+        d.outcome(&res);
+        drop(d);
         self.passes.fetch_add(1, Ordering::Relaxed);
         let mut m = self.state.lock().map_err(|_| anyhow!("state poisoned"))?;
         let st = m.entry(soul.id.clone()).or_default();
@@ -324,6 +338,64 @@ impl Daemon {
     pub fn uptime(&self) -> Duration {
         self.started.elapsed()
     }
+
+    /// Measure every soul's store on disk and keep the sizes, so /health can
+    /// report them without touching a disk.
+    pub async fn measure_stores(self: &Arc<Self>) {
+        for soul in self.souls.clone() {
+            let dir = soul.path.join(sync::STORE_SUBDIR);
+            let Ok(bytes) = tokio::task::spawn_blocking(move || bytes_under(&dir)).await else {
+                continue;
+            };
+            if let Ok(mut m) = self.state.lock() {
+                m.entry(soul.id.clone()).or_default().store_bytes = Some(bytes);
+            }
+        }
+    }
+
+    /// Each store's size by its `org/store` name, and the sum. Sizes not
+    /// measured yet are left out.
+    pub fn store_sizes(&self) -> (std::collections::BTreeMap<String, u64>, u64) {
+        let state = self.state.lock().ok();
+        let mut by_store = std::collections::BTreeMap::new();
+        for soul in &self.souls {
+            let bytes = state
+                .as_ref()
+                .and_then(|m| m.get(&soul.id))
+                .and_then(|st| st.store_bytes);
+            if let (Some(name), Some(bytes)) = (soul.address(), bytes) {
+                by_store.insert(name, bytes);
+            }
+        }
+        let total = by_store.values().sum();
+        (by_store, total)
+    }
+}
+
+/// How often the stores are measured.
+pub const STORES_ARE_MEASURED_EVERY: Duration = Duration::from_secs(600);
+
+/// Measure the stores now and then on a timer, for as long as raveld runs.
+pub async fn run_store_measure_loop(d: Arc<Daemon>) {
+    loop {
+        d.measure_stores().await;
+        tokio::time::sleep(STORES_ARE_MEASURED_EVERY).await;
+    }
+}
+
+/// The bytes of every file under `dir`. A missing folder is zero.
+fn bytes_under(dir: &std::path::Path) -> u64 {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return 0;
+    };
+    entries
+        .filter_map(|e| e.ok())
+        .map(|e| match e.metadata() {
+            Ok(m) if m.is_dir() => bytes_under(&e.path()),
+            Ok(m) => m.len(),
+            Err(_) => 0,
+        })
+        .sum()
 }
 
 static CAP_FAILED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
