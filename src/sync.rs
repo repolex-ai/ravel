@@ -182,6 +182,19 @@ pub struct SyncStats {
     pub agy: AgyStats,
     /// The claude.ai export half, same reason.
     pub claude_ai: ClaudeAiStats,
+    /// Mirror files of this soul that hold turns taken in another soul's
+    /// folder, with that soul's folder: what the other soul's pass reads.
+    pub handed_out: Vec<(PathBuf, PathBuf)>,
+}
+
+/// What one soul's pass needs to know about the others on this machine.
+#[derive(Debug, Default, Clone)]
+pub struct Neighbours {
+    /// Every other registered soul's folder.
+    pub others: Vec<PathBuf>,
+    /// Mirror files in other souls that hold turns taken in this soul's
+    /// folder, as other passes reported them.
+    pub handed: Vec<PathBuf>,
 }
 
 /// What the claude.ai pass did.
@@ -279,37 +292,45 @@ fn mirror_jsonl(src: &Path, dst: &Path) -> Result<(usize, usize)> {
         let Ok(rel) = path.strip_prefix(src) else {
             continue;
         };
-        let to = dst.join(rel);
-        if let Some(parent) = to.parent() {
-            std::fs::create_dir_all(parent)
-                .with_context(|| format!("create mirror dir {}", parent.display()))?;
-        }
-        let src_len = std::fs::metadata(&path)?.len();
-        match std::fs::metadata(&to).map(|m| m.len()) {
-            Ok(dst_len) if dst_len == src_len => unchanged += 1,
-            Ok(dst_len) if dst_len > src_len => {
-                eprintln!(
-                    "[raveld] REFUSING to shrink mirror of {} ({dst_len} → {src_len} bytes): source looks like a stale snapshot; mirror keeps the fuller copy",
-                    rel.display()
-                );
-                unchanged += 1;
-            }
-            // The usual case for a live session: the source is the mirror
-            // plus new lines. Only those bytes are copied. (A 1 GB session
-            // was copied whole for every line added to it, 2026-11-21.)
-            Ok(dst_len) if dst_len > 0 && same_bytes_before(&path, &to, dst_len) => {
-                append_after(&path, &to, dst_len)
-                    .with_context(|| format!("extend {} from {}", to.display(), path.display()))?;
-                copied += 1;
-            }
-            _ => {
-                std::fs::copy(&path, &to)
-                    .with_context(|| format!("copy {} → {}", path.display(), to.display()))?;
-                copied += 1;
-            }
+        if mirror_one(&path, &dst.join(rel))? {
+            copied += 1;
+        } else {
+            unchanged += 1;
         }
     }
     Ok((copied, unchanged))
+}
+
+/// Bring one mirror file up to its source. True when bytes were copied.
+fn mirror_one(path: &Path, to: &Path) -> Result<bool> {
+    if let Some(parent) = to.parent() {
+        std::fs::create_dir_all(parent)
+            .with_context(|| format!("create mirror dir {}", parent.display()))?;
+    }
+    let src_len = std::fs::metadata(path)?.len();
+    match std::fs::metadata(to).map(|m| m.len()) {
+        Ok(dst_len) if dst_len == src_len => Ok(false),
+        Ok(dst_len) if dst_len > src_len => {
+            eprintln!(
+                "[raveld] REFUSING to shrink mirror of {} ({dst_len} → {src_len} bytes): source looks like a stale snapshot; mirror keeps the fuller copy",
+                to.display()
+            );
+            Ok(false)
+        }
+        // The usual case for a live session: the source is the mirror plus
+        // new lines. Only those bytes are copied, so a large live session
+        // is not copied whole for every line added to it.
+        Ok(dst_len) if dst_len > 0 && same_bytes_before(path, to, dst_len) => {
+            append_after(path, to, dst_len)
+                .with_context(|| format!("extend {} from {}", to.display(), path.display()))?;
+            Ok(true)
+        }
+        _ => {
+            std::fs::copy(path, to)
+                .with_context(|| format!("copy {} → {}", path.display(), to.display()))?;
+            Ok(true)
+        }
+    }
 }
 
 /// How many bytes before an offset are compared or fingerprinted to decide
@@ -382,6 +403,89 @@ fn read_unread(path: &Path, from: u64) -> Result<Unread> {
     let upto = from + bytes.len() as u64;
     let text = String::from_utf8(bytes).context("transcript is not UTF-8")?;
     Ok(Unread { from, upto, text })
+}
+
+/// The folder a Claude Code session was sitting in for each of its turns, by
+/// turn id: the `cwd` of the last prompt before the turn. A prompt is a user
+/// record that a person, a peer or the harness typed, not a tool's result, so
+/// a command that changes directory for a moment does not move the turns
+/// around it. Turns before the first prompt take the first `cwd` written.
+fn sittings(jsonl: &str) -> std::collections::HashMap<String, String> {
+    use serde_json::Value;
+    let mut at: Option<String> = None;
+    let mut out = std::collections::HashMap::new();
+    for line in jsonl.lines() {
+        let Ok(o) = serde_json::from_str::<Value>(line.trim()) else {
+            continue;
+        };
+        let t = o.get("type").and_then(Value::as_str).unwrap_or("");
+        if t != "user" && t != "assistant" {
+            continue;
+        }
+        let prompt = t == "user"
+            && o.get("toolUseResult").is_none()
+            && match o.pointer("/message/content") {
+                Some(Value::String(_)) => true,
+                Some(Value::Array(blocks)) => blocks
+                    .iter()
+                    .any(|b| b.get("type").and_then(Value::as_str) == Some("text")),
+                _ => false,
+            };
+        if let Some(c) = o.get("cwd").and_then(Value::as_str) {
+            if at.is_none() || prompt {
+                at = Some(c.to_string());
+            }
+        }
+        if let (Some(id), Some(a)) = (o.get("uuid").and_then(Value::as_str), &at) {
+            out.insert(id.to_string(), a.clone());
+        }
+    }
+    out
+}
+
+/// Whose folder a turn was taken in.
+#[derive(Debug, PartialEq, Eq)]
+enum Place {
+    Here,
+    /// The other soul at this index of [`Neighbours::others`].
+    Other(usize),
+    /// No registered soul's folder: a code repository, a home folder.
+    Nowhere,
+}
+
+/// Where `cwd` lies: in `here`, in one of `others`, or in no soul's folder.
+/// Compared without regard to case, and through symlinks when the folder
+/// still exists, because the disk ignores case and repos have moved behind
+/// links.
+fn place_of(cwd: &str, here: &Path, others: &[PathBuf]) -> Place {
+    let inside = |c: &str, f: &Path| {
+        let f = f.to_string_lossy().to_lowercase();
+        let f = f.trim_end_matches('/');
+        c == f || c.starts_with(&format!("{f}/"))
+    };
+    let mut forms = vec![cwd.to_lowercase()];
+    if let Ok(real) = std::fs::canonicalize(cwd) {
+        forms.push(real.to_string_lossy().to_lowercase());
+    }
+    for c in &forms {
+        if inside(c, here) {
+            return Place::Here;
+        }
+        if let Some(i) = others.iter().position(|o| inside(c, o)) {
+            return Place::Other(i);
+        }
+    }
+    Place::Nowhere
+}
+
+/// Whether a stretch of transcript names one of `others` as its `cwd`: a
+/// cheap test before the stretch is read for [`sittings`].
+fn names_another_soul(jsonl: &str, others: &[PathBuf]) -> bool {
+    let low = jsonl.to_lowercase();
+    others.iter().any(|o| {
+        let f = o.to_string_lossy().to_lowercase();
+        low.contains(&format!("\"cwd\":\"{}", f.trim_end_matches('/')))
+    })
 }
 
 /// The events of transcript `id` that no other transcript in the store holds.
@@ -1039,6 +1143,20 @@ fn refuse_a_folder_that_is_not_a_repo(repo: &Path) -> Result<()> {
 /// Bring one soul's ravel fully up to date: mirror then ingest-the-mirror.
 /// `sessions_src` defaults to the Claude Code dir for this repo.
 pub fn sync_soul(repo: &Path, sessions_src: Option<&Path>) -> Result<SyncStats> {
+    sync_soul_among(repo, sessions_src, &Neighbours::default())
+}
+
+/// One pass over one soul, knowing where the other souls live. A Claude Code
+/// session stays in the project folder it began in even when it is resumed
+/// from another soul's folder, so a file in this soul's folder can hold
+/// another soul's turns, and a file in another soul's folder can hold this
+/// one's. Each turn is stored in the soul whose folder the session was
+/// sitting in when it was taken; the file is kept whole in both.
+pub fn sync_soul_among(
+    repo: &Path,
+    sessions_src: Option<&Path>,
+    nb: &Neighbours,
+) -> Result<SyncStats> {
     refuse_a_folder_that_is_not_a_repo(repo)?;
     migrate_legacy_layout(repo)?;
     // Alone at the store for the whole pass: see `graph::writing`.
@@ -1065,6 +1183,19 @@ pub fn sync_soul(repo: &Path, sessions_src: Option<&Path>) -> Result<SyncStats> 
             stats.unchanged += unchanged;
         }
     }
+    // Files from other souls that hold turns taken here.
+    let mut handed_names = Vec::new();
+    for from in &nb.handed {
+        let Some(file) = from.file_name() else {
+            continue;
+        };
+        if mirror_one(from, &mirror.join(file))? {
+            stats.mirrored += 1;
+        } else {
+            stats.unchanged += 1;
+        }
+        handed_names.push(file.to_string_lossy().into_owned());
+    }
 
     if mirror.is_dir() {
         let fresh = tsv_is_stale(&repo.join(INGEST_MANIFEST));
@@ -1074,6 +1205,9 @@ pub fn sync_soul(repo: &Path, sessions_src: Option<&Path>) -> Result<SyncStats> 
         // when this pass brings it nothing new.
         graph::keep_recent(&store, &names, &[])?;
         let mut manifest = read_manifest(repo);
+        for name in &handed_names {
+            manifest.insert(format!("handed:{name}"), 1);
+        }
         // Owners first: a turn belongs to the first file that brings it in,
         // so sessions load before their subagents, and older before newer,
         // which makes the original conversation the owner of a resumed one.
@@ -1156,7 +1290,14 @@ pub fn sync_soul(repo: &Path, sessions_src: Option<&Path>) -> Result<SyncStats> 
                 }
                 _ => 0,
             };
-            let unread = match read_unread(&path, from) {
+            // A file that holds more than one soul's turns is read whole,
+            // so the folder each turn was taken in is known from its first
+            // prompt.
+            let handed = manifest.contains_key(&format!("handed:{name}"));
+            let away_key = format!("foreign:{name} ");
+            let mixed = handed || manifest.keys().any(|k| k.starts_with(&away_key));
+            let from = if mixed { 0 } else { from };
+            let mut unread = match read_unread(&path, from) {
                 Ok(u) => u,
                 Err(e) => {
                     eprintln!("[raveld] skip {}: {e:#}", path.display());
@@ -1164,6 +1305,17 @@ pub fn sync_soul(repo: &Path, sessions_src: Option<&Path>) -> Result<SyncStats> 
                     continue;
                 }
             };
+            let mixed = mixed || names_another_soul(&unread.text, &nb.others);
+            if mixed && unread.from > 0 {
+                unread = match read_unread(&path, 0) {
+                    Ok(u) => u,
+                    Err(e) => {
+                        eprintln!("[raveld] skip {}: {e:#}", path.display());
+                        stats.failed.push(format!("{name}: {e:#}"));
+                        continue;
+                    }
+                };
+            }
             let jsonl = &unread.text;
             let events = match adapter::parse_transcript(jsonl) {
                 Ok(ev) => ev,
@@ -1184,6 +1336,30 @@ pub fn sync_soul(repo: &Path, sessions_src: Option<&Path>) -> Result<SyncStats> 
                 loaded(&mut manifest);
                 continue;
             }
+            let mut events = events;
+            if mixed {
+                let at = sittings(&unread.text);
+                let mut away = std::collections::BTreeSet::new();
+                events.retain(|e| {
+                    let place = at
+                        .get(&e.event_id)
+                        .map_or(Place::Nowhere, |c| place_of(c, repo, &nb.others));
+                    match place {
+                        Place::Here => true,
+                        Place::Nowhere => !handed,
+                        Place::Other(i) => {
+                            away.insert(nb.others[i].clone());
+                            false
+                        }
+                    }
+                });
+                if !handed {
+                    manifest.retain(|k, _| !k.starts_with(&away_key));
+                    for folder in away {
+                        manifest.insert(format!("{away_key}{}", folder.display()), 1);
+                    }
+                }
+            }
             let transcript_id = name.trim_end_matches(".jsonl");
             let events = owned_here(&store, &names, transcript_id, events)?;
             let anns = reader::emojikey_read(&events);
@@ -1198,6 +1374,15 @@ pub fn sync_soul(repo: &Path, sessions_src: Option<&Path>) -> Result<SyncStats> 
             stats.keys += anns.len();
         }
         write_manifest(repo, &manifest)?;
+        for key in manifest.keys() {
+            if let Some((name, folder)) =
+                key.strip_prefix("foreign:").and_then(|r| r.split_once(' '))
+            {
+                stats
+                    .handed_out
+                    .push((mirror.join(name), PathBuf::from(folder)));
+            }
+        }
     }
 
     // The agy half. Independent of the claude half on purpose: a soul with no
@@ -3037,5 +3222,163 @@ mod claude_ai_tests {
         std::fs::write(d.join("conversations.json"), "[]").unwrap();
         assert!(import_claude_ai(&repo, &d).is_err());
         assert!(!repo.join(CLAUDE_AI_SUBDIR).exists());
+    }
+}
+
+#[cfg(test)]
+mod moved_session_tests {
+    use super::*;
+    use std::fs;
+    use std::io::Write;
+
+    fn id(n: u32) -> String {
+        format!("{n:08}-0000-0000-0000-000000000000")
+    }
+
+    fn prompt(n: u32, cwd: &Path) -> String {
+        format!(
+            "{{\"type\":\"user\",\"uuid\":\"{}\",\"cwd\":\"{}\",\"timestamp\":\"2026-01-01T00:00:{n:02}Z\",\"message\":{{\"role\":\"user\",\"content\":\"prompt {n}\"}}}}\n",
+            id(n),
+            cwd.display()
+        )
+    }
+
+    fn reply(n: u32, cwd: &Path) -> String {
+        format!(
+            "{{\"type\":\"assistant\",\"uuid\":\"{}\",\"cwd\":\"{}\",\"timestamp\":\"2026-01-01T00:00:{n:02}Z\",\"message\":{{\"role\":\"assistant\",\"content\":[{{\"type\":\"text\",\"text\":\"reply {n}\"}}]}}}}\n",
+            id(n),
+            cwd.display()
+        )
+    }
+
+    fn tool_result(n: u32, cwd: &Path) -> String {
+        format!(
+            "{{\"type\":\"user\",\"uuid\":\"{}\",\"cwd\":\"{}\",\"timestamp\":\"2026-01-01T00:00:{n:02}Z\",\"toolUseResult\":{{}},\"message\":{{\"role\":\"user\",\"content\":[{{\"type\":\"tool_result\",\"tool_use_id\":\"t{n}\",\"content\":\"ok\"}}]}}}}\n",
+            id(n),
+            cwd.display()
+        )
+    }
+
+    fn turn_ids(repo: &Path) -> Vec<String> {
+        let store = graph::open_read_only(repo.join(STORE_SUBDIR)).unwrap();
+        let mut ids: Vec<String> = graph::query_rows(
+            &store,
+            "SELECT DISTINCT ?id WHERE { GRAPH ?g { ?t <https://repolex.ai/ontology/ravel/turnId> ?id } }",
+        )
+        .unwrap()
+        .into_iter()
+        .map(|r| r["id"].clone())
+        .collect();
+        ids.sort();
+        ids
+    }
+
+    #[test]
+    fn a_session_resumed_from_another_souls_folder_files_each_turn_where_it_was_taken() {
+        let base = std::env::temp_dir().join(format!("ravel-moved-{}", std::process::id()));
+        fs::remove_dir_all(&base).ok();
+        for d in [
+            "soul-a/.git",
+            "soul-b/.git",
+            "code",
+            "sessions-a",
+            "sessions-b",
+        ] {
+            fs::create_dir_all(base.join(d)).unwrap();
+        }
+        let a = fs::canonicalize(base.join("soul-a")).unwrap();
+        let b = fs::canonicalize(base.join("soul-b")).unwrap();
+        let code = fs::canonicalize(base.join("code")).unwrap();
+        let (src_a, src_b) = (base.join("sessions-a"), base.join("sessions-b"));
+
+        // Begun in soul A; resumed from soul B's folder at turn 3; at turn 5
+        // a command ran in a code repository for a moment.
+        let file = src_a.join("s1.jsonl");
+        let lines = [
+            prompt(1, &a),
+            reply(2, &a),
+            prompt(3, &b),
+            reply(4, &b),
+            tool_result(5, &code),
+            reply(6, &b),
+        ]
+        .concat();
+        fs::write(&file, lines).unwrap();
+
+        let for_a = Neighbours {
+            others: vec![b.clone()],
+            handed: vec![],
+        };
+        let st = sync_soul_among(&a, Some(&src_a), &for_a).unwrap();
+        assert_eq!(
+            turn_ids(&a),
+            vec![id(1), id(2)],
+            "A keeps only what was taken in A"
+        );
+        let mirrored_in_a = a.join(TRANSCRIPTS_SUBDIR).join("s1.jsonl");
+        assert_eq!(st.handed_out, vec![(mirrored_in_a.clone(), b.clone())]);
+        assert_eq!(
+            fs::read(&mirrored_in_a).unwrap(),
+            fs::read(&file).unwrap(),
+            "the copy stays whole"
+        );
+
+        let for_b = Neighbours {
+            others: vec![a.clone()],
+            handed: vec![mirrored_in_a.clone()],
+        };
+        sync_soul_among(&b, Some(&src_b), &for_b).unwrap();
+        let in_b = turn_ids(&b);
+        for n in [3, 4, 6] {
+            assert!(in_b.contains(&id(n)), "B holds turn {n}: {in_b:?}");
+        }
+        assert!(!in_b.contains(&id(1)) && !in_b.contains(&id(2)));
+
+        // An unchanged file still says whose turns it holds.
+        let st = sync_soul_among(&a, Some(&src_a), &for_a).unwrap();
+        assert_eq!(st.handed_out, vec![(mirrored_in_a.clone(), b.clone())]);
+
+        // The session goes on in B: the new turn lands in B, not A.
+        fs::OpenOptions::new()
+            .append(true)
+            .open(&file)
+            .unwrap()
+            .write_all(reply(7, &b).as_bytes())
+            .unwrap();
+        sync_soul_among(&a, Some(&src_a), &for_a).unwrap();
+        sync_soul_among(&b, Some(&src_b), &for_b).unwrap();
+        assert_eq!(turn_ids(&a), vec![id(1), id(2)]);
+        assert!(turn_ids(&b).contains(&id(7)));
+
+        fs::remove_dir_all(&base).ok();
+    }
+
+    #[test]
+    fn a_soul_that_never_left_its_folder_reads_only_what_is_new() {
+        let base = std::env::temp_dir().join(format!("ravel-stayed-{}", std::process::id()));
+        fs::remove_dir_all(&base).ok();
+        for d in ["soul-a/.git", "soul-b", "sessions-a"] {
+            fs::create_dir_all(base.join(d)).unwrap();
+        }
+        let a = fs::canonicalize(base.join("soul-a")).unwrap();
+        let b = fs::canonicalize(base.join("soul-b")).unwrap();
+        let src = base.join("sessions-a");
+        let file = src.join("s.jsonl");
+        fs::write(&file, [prompt(1, &a), reply(2, &a)].concat()).unwrap();
+        let nb = Neighbours {
+            others: vec![b],
+            handed: vec![],
+        };
+        sync_soul_among(&a, Some(&src), &nb).unwrap();
+        fs::OpenOptions::new()
+            .append(true)
+            .open(&file)
+            .unwrap()
+            .write_all(reply(3, &a).as_bytes())
+            .unwrap();
+        let st = sync_soul_among(&a, Some(&src), &nb).unwrap();
+        assert_eq!(st.turns, 1, "only the new line is read");
+        assert!(st.handed_out.is_empty());
+        fs::remove_dir_all(&base).ok();
     }
 }
