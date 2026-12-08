@@ -9,7 +9,7 @@
 //!
 //!      `<repo>/.ravel/_ignore/transcripts/claude-code/<session>.jsonl`
 //!
-//!    Bytes live WITH the soul (Rob's one-folder-per-agent rule: copying the
+//!    Bytes live WITH the soul (one folder per agent, per goodlux: copying the
 //!    soul folder copies the conversations), and the mirror — not the live
 //!    harness dir — is what gets ingested, so the graph and the bytes it was
 //!    derived from can never drift apart.
@@ -18,8 +18,7 @@
 //!    Turn-keyed IRIs + per-transcript named-graph replace make re-runs cheap
 //!    and safe (only new turns add triples).
 //!
-//! Layout follows the stack-wide `_ignore/` pocket law (Rob, 2026-08-05:
-//! subtexture docs/stack/2026_08_05_DOTDIR_IGNORE_POCKET.md): inside `.ravel/`,
+//! Layout follows the stack-wide `_ignore/` pocket rule (per goodlux): inside `.ravel/`,
 //! `_ignore/` holds all machine-local rebuildable-or-relocatable state and is
 //! gitignored; everything else in `.ravel/` is committable. Pre-pocket installs
 //! are migrated automatically by [`migrate_legacy_layout`] on every sync.
@@ -35,7 +34,7 @@ use std::path::{Path, PathBuf};
 pub const TRANSCRIPTS_SUBDIR: &str = ".ravel/_ignore/transcripts/claude-code";
 
 /// The Gemini/Antigravity transcript mirror — sibling of `claude-code/`, named
-/// for the substrate's kind as herdr reports it (Rob, 2026-08-26). The
+/// for the substrate's kind as herdr reports it (per goodlux). The
 /// per-dialect shelf has existed since before a second dialect did; this is its
 /// first use.
 pub const AGY_TRANSCRIPTS_SUBDIR: &str = ".ravel/_ignore/transcripts/agy";

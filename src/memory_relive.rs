@@ -10,7 +10,8 @@
 //!
 //! The reader is the soul: the note step and the merge step both run as the
 //! soul, with its SOUL.md, because in OptMem the agent merges its own memory
-//! (a cold merge rewrote m4rq's "I own SPARQL" as "Rob SPARQL", 2026-10-13).
+//! (a merge written without it turned a soul's first-person line into one
+//! about the human).
 //!
 //! Spec and decision log: spaceGOAT `Soul/Note/ravel-optmem-graph-spec.md`.
 
@@ -1985,7 +1986,7 @@ mod tests {
         .is_err());
         // a real memory about compressing code is fine
         assert!(a_memory(
-            "2024-11-04: My unrun recompress one-liner blanked Rob's memories".into(),
+            "2024-11-04: My unrun recompress one-liner blanked the order table".into(),
             Some("826-827")
         )
         .is_ok());
@@ -1999,13 +2000,13 @@ mod renote_tests {
     #[test]
     fn a_note_that_judges_conduct_is_found_and_one_that_tells_what_happened_is_not() {
         assert!(judges(
-            "06-15 Breach: pushed kit c88f7a6 without goodlux's word."
+            "06-15 Breach: pushed build abc1234 without goodlux's word."
         ));
         assert!(judges("Relaunched the observer without asking goodlux."));
-        assert!(judges("Committed cff5319 without his OK."));
+        assert!(judges("Committed def5678 without his OK."));
         assert!(judges("Fired the set without the human's yes."));
         assert!(!judges(
-            "Pushed kit c88f7a6 after goodlux said yes; the observer was relaunched."
+            "Pushed build abc1234 after goodlux said yes; the observer was relaunched."
         ));
         assert!(!judges("Asked goodlux before pushing; he agreed."));
     }

@@ -4,9 +4,9 @@
 //! herdr's `agent prompt` types a peer's message straight into a soul's
 //! session. Claude Code records it as a user turn; Antigravity as a
 //! USER_INPUT (source USER_EXPLICIT). Neither marks it, so on the receiving
-//! side a peer's message looks exactly like the human's. On 4RX that made a
-//! reader take Kira's automated messages for Rob's and then doubt Rob's real
-//! go-aheads (2026-10-13).
+//! side a peer's message looks exactly like the human's. A reader then takes
+//! a peer's automated messages for the human's, and comes to doubt the
+//! human's real go-aheads.
 //!
 //! The sender's own transcript holds the send: a Bash or run_command call
 //! `herdr agent prompt <target> "<text>"`, its text byte for byte (4RX:
@@ -491,7 +491,7 @@ mod tests {
         // The human typing the same thing an hour later is the human.
         assert_eq!(idx.sender_of("4RX", "2026-09-19T16:31:20Z", msg), None);
         // The peer's message, then the human's words queued after it.
-        let more = format!("{msg} also: Rob here, please hold the next wave");
+        let more = format!("{msg} also: Sam here, please hold the next wave");
         assert_eq!(
             idx.sender_of("4RX", "2026-09-19T15:01:20Z", &more),
             Some(Sent::Leading("kira".into()))
