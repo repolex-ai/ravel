@@ -605,9 +605,19 @@ pub fn conversations_unread(
                 continue;
             }
             let from = kept.map_or(0, |k| k.from);
-            let Ok((events, starts, place, upto)) = read_from(&p, from) else {
+            let Ok((mut events, mut starts, place, upto)) = read_from(&p, from) else {
                 continue;
             };
+            // A session resumed from another soul's folder holds that soul's
+            // turns too; this soul's memory reads only its own.
+            if let Some(theirs) = crate::sync::turns_of_other_souls(repo, &id) {
+                let (e, s): (Vec<_>, Vec<_>) = events
+                    .into_iter()
+                    .zip(starts)
+                    .filter(|(e, _)| !theirs.contains(&e.event_id))
+                    .unzip();
+                (events, starts) = (e, s);
+            }
             let line_of: HashMap<&str, u64> = events
                 .iter()
                 .zip(&starts)
