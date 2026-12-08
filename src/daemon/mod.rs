@@ -121,6 +121,9 @@ pub struct Daemon {
     /// The machine's key list, grants and owner (`~/.lex/identity/`), read
     /// through tessera. Checked on every request by `gate`.
     pub keys: tessera::HostKeys,
+    /// Mirror files that hold turns taken in another soul's folder, by the
+    /// folder of the soul they belong to, as each owner's pass reports them.
+    handoffs: Mutex<HashMap<std::path::PathBuf, std::collections::BTreeSet<std::path::PathBuf>>>,
 }
 
 /// Where git-lex keeps this machine's identity records.
@@ -160,6 +163,7 @@ impl Daemon {
             memory: Mutex::new(memory::MemoryState::default()),
             memory_dirty: Mutex::new(dirty),
             keys: tessera::HostKeys::new(identity_dir().join("jwks.json")),
+            handoffs: Mutex::new(HashMap::new()),
         })
     }
 
@@ -290,11 +294,32 @@ impl Daemon {
         let soul = self.soul(id)?.clone();
         let _g = self.gate.lock().await;
         let path = soul.path.clone();
+        let nb = sync::Neighbours {
+            others: self
+                .souls
+                .iter()
+                .filter(|s| s.path != soul.path)
+                .map(|s| s.path.clone())
+                .collect(),
+            handed: self
+                .handoffs
+                .lock()
+                .map_err(|_| anyhow!("handoffs poisoned"))?
+                .get(&soul.path)
+                .map(|set| set.iter().cloned().collect())
+                .unwrap_or_default(),
+        };
         let mut d = doing::counted("sync", format!("sync pass over {}", path.display()));
-        let res =
-            tokio::task::spawn_blocking(move || sync::sync_soul(&path, sessions_src.as_deref()))
-                .await
-                .map_err(|e| anyhow!("sync task panicked: {e}"))?;
+        let res = tokio::task::spawn_blocking(move || {
+            sync::sync_soul_among(&path, sessions_src.as_deref(), &nb)
+        })
+        .await
+        .map_err(|e| anyhow!("sync task panicked: {e}"))?;
+        if let (Ok(stats), Ok(mut h)) = (&res, self.handoffs.lock()) {
+            for (file, owner) in &stats.handed_out {
+                h.entry(owner.clone()).or_default().insert(file.clone());
+            }
+        }
         d.outcome(&res);
         drop(d);
         self.passes.fetch_add(1, Ordering::Relaxed);
