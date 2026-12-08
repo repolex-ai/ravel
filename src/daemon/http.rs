@@ -185,9 +185,8 @@ async fn souls(State(d): State<Shared>) -> Json<Value> {
                 "base": base,
                 "folder": folder,
                 "as_of": { "last_sync": st.last_sync, "passes": st.passes },
-                // The names base and folder had before; they go in the
-                // release after this one.
-                "root": base,
+                // The old name of folder, still read by one running page;
+                // it goes when that page reads folder.
                 "path": folder,
                 "names_error": names_error,
                 "last_sync": st.last_sync,
