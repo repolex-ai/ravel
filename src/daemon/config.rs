@@ -6,7 +6,7 @@
 //! souls:
 //!   - ~/repos/7R1PL3F0RC3/spaceGOAT
 //!   - ~/repos/7R1PL3F0RC3/W4R3Z
-//! human: Rob                # optional; the human the souls work with, by name
+//! human: Sam                # optional; the human the souls work with, by name
 //! memory:                   # optional; without it raveld never calls a model
 //!   writer: claude-code     # the harness whose command line writes the memory
 //!   model: claude-haiku-5-5 # optional; the writer's default otherwise

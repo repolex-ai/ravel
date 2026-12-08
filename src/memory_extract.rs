@@ -810,7 +810,7 @@ pub fn conversations_unread(
 pub struct Speakers {
     pub agent: String,
     pub peers: Vec<String>,
-    /// The human, by name ("Rob"), or "human" when the config names none.
+    /// The human, by name ("Sam"), or "human" when the config names none.
     pub human: String,
 }
 
@@ -1127,7 +1127,7 @@ mod tests {
                 .iter()
                 .map(|s| s.to_string())
                 .collect(),
-            human: "Rob".into(),
+            human: "Sam".into(),
         }
     }
 
@@ -1149,7 +1149,7 @@ mod tests {
             Some("kira".into())
         );
         assert_eq!(
-            w.typed_sender("Hi spaceGOAT, Selkie here (lUX). Rob asked"),
+            w.typed_sender("Hi spaceGOAT, Selkie here (lUX). Sam asked"),
             Some("lUX".into())
         );
         // the human, and names that are not peers, stay the human's
