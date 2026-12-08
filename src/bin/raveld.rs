@@ -172,6 +172,7 @@ fn serve() -> Result<()> {
         let looper = d.clone();
         tokio::spawn(daemon::run_sync_loop(looper));
         tokio::spawn(daemon::run_memory_loop(d.clone()));
+        tokio::spawn(daemon::run_store_measure_loop(d.clone()));
         daemon::http::serve(d).await
     });
     // A memory pass in flight makes no new call once stopping is set; one

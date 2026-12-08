@@ -465,7 +465,11 @@ async fn write_due(d: &Arc<Daemon>, w: &MemoryWriter) -> Result<()> {
             continue;
         }
         if dirty {
-            if let Err(e) = d.write_one(&s.id, w).await {
+            let mut counted = super::doing::counted("memory", format!("memory for soul {}", s.id));
+            let wrote = d.write_one(&s.id, w).await;
+            counted.outcome(&wrote);
+            drop(counted);
+            if let Err(e) = wrote {
                 d.mark(&s.id);
                 d.failed(&s.id, &e);
                 continue;

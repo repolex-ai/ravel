@@ -125,7 +125,19 @@ fn identity_status(d: &Daemon) -> Value {
 }
 
 async fn health(State(d): State<Shared>) -> Json<Value> {
+    // Everything here is read from memory: no store is opened and no disk
+    // is touched, so a busy raveld still answers at once.
+    let doing: Vec<String> = super::doing::list()
+        .into_iter()
+        .filter(|what| !what.starts_with("GET /ravel/health "))
+        .collect();
+    let (bytes_by_store, store_bytes) = d.store_sizes();
     Json(json!({
+        "busy": !doing.is_empty(),
+        "doing": doing,
+        "last2h": super::doing::last_two_hours(),
+        "store_bytes": store_bytes,
+        "store_bytes_by_store": bytes_by_store,
         "ok": true,
         "version": env!("CARGO_PKG_VERSION"),
         "pid": std::process::id(),
@@ -679,8 +691,12 @@ async fn listed_while_answered(
     req: axum::extract::Request,
     next: axum::middleware::Next,
 ) -> Response {
-    let _d = super::doing::now(format!("{} {}", req.method(), req.uri().path()));
-    next.run(req).await
+    let mut d = super::doing::counted("request", format!("{} {}", req.method(), req.uri().path()));
+    let answer = next.run(req).await;
+    if answer.status().is_server_error() {
+        d.failed();
+    }
+    answer
 }
 
 /// Signals that would end the process without a word, caught and written to
