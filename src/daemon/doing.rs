@@ -80,28 +80,103 @@ impl Drop for Doing {
 const SLOT_SECS: u64 = 300;
 const SLOTS: usize = 24;
 
-#[derive(Default, Clone, Copy)]
+/// The durations are counted in a fixed log-scale histogram, the same layout
+/// on every daemon so their numbers agree: bin `i` holds times from
+/// `BIN_BASE_MS * BIN_RATIO^i` up to the next bin's start, the first bin also
+/// holds anything shorter and the last anything longer. 128 bins of 12.5%
+/// each run from 1 ms to just under an hour. Exact counts, a fixed size, and
+/// two histograms merge by adding them.
+pub const BINS: usize = 128;
+pub const BIN_BASE_MS: f64 = 1.0;
+pub const BIN_RATIO: f64 = 1.125;
+
+fn bin_of(ms: f64) -> usize {
+    if ms <= BIN_BASE_MS {
+        return 0;
+    }
+    let i = ((ms / BIN_BASE_MS).ln() / BIN_RATIO.ln()).floor();
+    (i as usize).min(BINS - 1)
+}
+
+/// The time a bin stands for: the geometric middle of its range.
+fn middle_of(bin: usize) -> f64 {
+    BIN_BASE_MS * BIN_RATIO.powf(bin as f64 + 0.5)
+}
+
+/// What finished of one kind in one slot. `processed` counts the ones that
+/// succeeded and `failed` the ones that did not, so the two add up to all
+/// that finished; times are over both, as punctumd counts them.
+#[derive(Clone)]
 struct Count {
     processed: u64,
     failed: u64,
     total_ms: f64,
     max_ms: f64,
+    bins: Vec<u32>,
+}
+
+impl Default for Count {
+    fn default() -> Self {
+        Count {
+            processed: 0,
+            failed: 0,
+            total_ms: 0.0,
+            max_ms: 0.0,
+            bins: vec![0; BINS],
+        }
+    }
 }
 
 impl Count {
+    fn record(&mut self, ms: f64, failed: bool) {
+        if failed {
+            self.failed += 1;
+        } else {
+            self.processed += 1;
+        }
+        self.total_ms += ms;
+        self.max_ms = self.max_ms.max(ms);
+        let b = &mut self.bins[bin_of(ms)];
+        *b = b.saturating_add(1);
+    }
+
     fn add(&mut self, other: &Count) {
         self.processed += other.processed;
         self.failed += other.failed;
         self.total_ms += other.total_ms;
         self.max_ms = self.max_ms.max(other.max_ms);
+        for (a, b) in self.bins.iter_mut().zip(&other.bins) {
+            *a = a.saturating_add(*b);
+        }
+    }
+
+    fn finished(&self) -> u64 {
+        self.processed + self.failed
     }
 
     fn mean_ms(&self) -> f64 {
-        if self.processed == 0 {
-            0.0
-        } else {
-            hundredths(self.total_ms / self.processed as f64)
+        match self.finished() {
+            0 => 0.0,
+            n => hundredths(self.total_ms / n as f64),
         }
+    }
+
+    /// The 95th percentile, to within one bin, and never above the longest
+    /// time seen.
+    fn p95_ms(&self) -> f64 {
+        let n: u64 = self.bins.iter().map(|&c| u64::from(c)).sum();
+        if n == 0 {
+            return 0.0;
+        }
+        let rank = (n * 95).div_ceil(100).max(1);
+        let mut seen = 0u64;
+        for (i, &c) in self.bins.iter().enumerate() {
+            seen += u64::from(c);
+            if seen >= rank {
+                return hundredths(middle_of(i).min(self.max_ms));
+            }
+        }
+        hundredths(self.max_ms)
     }
 }
 
@@ -109,17 +184,11 @@ fn hundredths(ms: f64) -> f64 {
     (ms * 100.0).round() / 100.0
 }
 
-/// How many durations one slot keeps for the 95th percentile. A slot that
-/// sees more keeps an even sample of them.
-const SAMPLES_PER_SLOT: usize = 256;
-
 #[derive(Default)]
 struct Slot {
     /// Which five minutes this slot holds, as a count of slots since 1970.
     at: u64,
     counts: HashMap<&'static str, Count>,
-    samples: Vec<f64>,
-    seen: u64,
 }
 
 /// Counts of finished work in a ring of slots. A slot is reused once it is
@@ -138,81 +207,57 @@ impl Tally {
                 ..Default::default()
             };
         }
-        let c = slot.counts.entry(kind).or_default();
-        c.processed += 1;
-        c.failed += u64::from(failed);
-        c.total_ms += ms;
-        c.max_ms = c.max_ms.max(ms);
-        // Reservoir sampling: every duration the slot saw is equally likely
-        // to be among the ones kept.
-        slot.seen += 1;
-        if slot.samples.len() < SAMPLES_PER_SLOT {
-            slot.samples.push(ms);
-        } else {
-            let pick = slot
-                .seen
-                .wrapping_mul(6364136223846793005)
-                .wrapping_add(1442695040888963407)
-                >> 33;
-            let i = (pick % slot.seen) as usize;
-            if i < SAMPLES_PER_SLOT {
-                slot.samples[i] = ms;
-            }
-        }
+        slot.counts.entry(kind).or_default().record(ms, failed);
     }
 
     /// The two hours ending with slot `now`, in the field names every
-    /// daemon's health route uses, plus the same totals per kind.
+    /// daemon's health route uses, and the same block for each kind.
     fn since(&self, now: u64) -> serde_json::Value {
         let first = now.saturating_sub(SLOTS as u64 - 1);
-        let mut by_kind: std::collections::BTreeMap<&str, Count> = Default::default();
-        let (mut processed, mut failed) = (vec![0u64; SLOTS], vec![0u64; SLOTS]);
-        let mut samples = Vec::new();
+        let mut kinds: std::collections::BTreeMap<&str, Vec<Option<&Count>>> = Default::default();
         for slot in &self.slots {
             if slot.at < first || slot.at > now {
                 continue;
             }
             let i = (slot.at - first) as usize;
             for (kind, c) in &slot.counts {
-                by_kind.entry(kind).or_default().add(c);
-                processed[i] += c.processed;
-                failed[i] += c.failed;
+                kinds.entry(kind).or_insert_with(|| vec![None; SLOTS])[i] = Some(c);
             }
-            samples.extend_from_slice(&slot.samples);
         }
-        let mut all = Count::default();
-        by_kind.values().for_each(|c| all.add(c));
-        samples.sort_by(|a, b| a.total_cmp(b));
-        let p95 = match samples.len() {
-            0 => 0.0,
-            n => samples[((n * 95).div_ceil(100)).clamp(1, n) - 1],
-        };
-        let kinds: serde_json::Map<String, serde_json::Value> = by_kind
-            .iter()
-            .map(|(k, c)| {
-                (
-                    k.to_string(),
-                    serde_json::json!({
-                        "processed": c.processed,
-                        "failed": c.failed,
-                        "meanMs": c.mean_ms(),
-                        "maxMs": hundredths(c.max_ms),
-                    }),
-                )
+        let block = |per_slot: &[Option<&Count>]| {
+            let mut all = Count::default();
+            per_slot.iter().flatten().for_each(|c| all.add(c));
+            let each = |f: fn(&Count) -> u64| -> Vec<u64> {
+                per_slot.iter().map(|c| c.map_or(0, f)).collect()
+            };
+            serde_json::json!({
+                "bucketSeconds": SLOT_SECS,
+                "bucketStartEpoch": first * SLOT_SECS,
+                "processed": all.processed,
+                "failed": all.failed,
+                "processedBuckets": each(|c| c.processed),
+                "failedBuckets": each(|c| c.failed),
+                "meanMs": all.mean_ms(),
+                "p95Ms": all.p95_ms(),
+                "maxMs": hundredths(all.max_ms),
             })
-            .collect();
-        serde_json::json!({
-            "bucketSeconds": SLOT_SECS,
-            "bucketStartEpoch": first * SLOT_SECS,
-            "processed": all.processed,
-            "failed": all.failed,
-            "processedBuckets": processed,
-            "failedBuckets": failed,
-            "meanMs": all.mean_ms(),
-            "p95Ms": hundredths(p95),
-            "maxMs": hundredths(all.max_ms),
-            "byKind": kinds,
-        })
+        };
+        let mut together: Vec<Option<Count>> = vec![None; SLOTS];
+        for per_slot in kinds.values() {
+            for (i, c) in per_slot.iter().enumerate() {
+                if let Some(c) = c {
+                    together[i].get_or_insert_with(Count::default).add(c);
+                }
+            }
+        }
+        let together: Vec<Option<&Count>> = together.iter().map(Option::as_ref).collect();
+        let mut out = block(&together);
+        out["byKind"] = kinds
+            .iter()
+            .map(|(k, per_slot)| (k.to_string(), block(per_slot)))
+            .collect::<serde_json::Map<_, _>>()
+            .into();
+        out
     }
 }
 
@@ -270,17 +315,21 @@ mod tests {
         t.record(100, "sync", 30.0, true);
         t.record(110, "memory", 500.0, false);
         let now = t.since(110);
-        assert_eq!(now["processed"], 3);
+        // processed counts successes; failed is separate, as in punctumd.
+        assert_eq!(now["processed"], 2);
         assert_eq!(now["failed"], 1);
         assert_eq!(now["maxMs"], 500.0);
-        assert_eq!(now["p95Ms"], 500.0);
         assert_eq!(now["bucketSeconds"], 300);
         // 24 slots, oldest first; slot 110 is the last, slot 100 ten before.
         assert_eq!(now["bucketStartEpoch"], 87 * 300);
         assert_eq!(now["processedBuckets"][23], 1);
-        assert_eq!(now["processedBuckets"][13], 2);
+        assert_eq!(now["processedBuckets"][13], 1);
         assert_eq!(now["failedBuckets"][13], 1);
-        assert_eq!(now["byKind"]["sync"]["meanMs"], 20.0);
+        let sync = &now["byKind"]["sync"];
+        assert_eq!(sync["meanMs"], 20.0);
+        assert_eq!(sync["processedBuckets"][13], 1);
+        assert_eq!(sync["failedBuckets"][13], 1);
+        assert_eq!(sync["bucketStartEpoch"], 87 * 300);
         assert_eq!(now["byKind"]["memory"]["processed"], 1);
         // 24 slots later the first slot has aged out, whether or not it
         // was reused.
@@ -293,15 +342,30 @@ mod tests {
     }
 
     #[test]
-    fn a_busy_slot_keeps_a_bounded_sample_and_a_sound_percentile() {
+    fn p95_holds_within_a_bin_whatever_the_rate_and_a_busy_slot_weighs_more() {
         let mut t = super::Tally::default();
-        for i in 0..10_000 {
-            t.record(7, "request", f64::from(i % 100), false);
+        // A busy slot of fast calls and a quiet slot of slow ones: the busy
+        // slot is 99% of all calls, so p95 is a fast time.
+        for i in 0..20_000 {
+            t.record(7, "request", 10.0 + f64::from(i % 10), false);
         }
-        assert_eq!(t.slots[7].samples.len(), super::SAMPLES_PER_SLOT);
-        let now = t.since(7);
-        assert_eq!(now["processed"], 10_000);
+        for _ in 0..200 {
+            t.record(8, "request", 5_000.0, false);
+        }
+        let now = t.since(8);
+        assert_eq!(now["processed"], 20_200);
         let p95 = now["p95Ms"].as_f64().unwrap();
-        assert!((85.0..=99.0).contains(&p95), "p95 was {p95}");
+        assert!((10.0..=22.0).contains(&p95), "p95 was {p95}");
+        assert_eq!(now["maxMs"], 5000.0);
+    }
+
+    #[test]
+    fn the_bins_run_from_a_millisecond_to_about_an_hour() {
+        assert_eq!(super::bin_of(0.2), 0);
+        assert_eq!(super::bin_of(1.0), 0);
+        assert_eq!(super::bin_of(1.2), 1);
+        assert_eq!(super::bin_of(10_000_000.0), super::BINS - 1);
+        let top = super::BIN_BASE_MS * super::BIN_RATIO.powi(super::BINS as i32);
+        assert!((3_000_000.0..4_000_000.0).contains(&top), "top {top}");
     }
 }
