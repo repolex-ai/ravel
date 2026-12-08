@@ -293,7 +293,7 @@ fn soul_name(client: &Client, id: &str) -> String {
                 .iter()
                 .find(|s| address(s).as_deref() == Some(id))
                 .and_then(|s| {
-                    std::path::Path::new(s["path"].as_str()?)
+                    std::path::Path::new(s["folder"].as_str()?)
                         .file_name()
                         .map(|n| n.to_string_lossy().into_owned())
                 })
@@ -305,7 +305,7 @@ fn by_path(souls: &[Value], p: &std::path::Path) -> Option<String> {
     souls
         .iter()
         .find(|s| {
-            s["path"]
+            s["folder"]
                 .as_str()
                 .map(|sp| p.starts_with(sp))
                 .unwrap_or(false)
@@ -329,7 +329,7 @@ fn not_registered(p: &std::path::Path, souls: &[Value]) -> anyhow::Error {
                 format!(
                     "    {}  {}",
                     s["store"].as_str().unwrap_or("(no username yet)"),
-                    s["path"].as_str().unwrap_or("?")
+                    s["folder"].as_str().unwrap_or("?")
                 )
             })
             .collect::<Vec<_>>()
@@ -383,7 +383,7 @@ fn souls(client: &Client) -> Result<()> {
         println!(
             "  {}  {}\n      last pass {}  {}",
             address(&s).as_deref().unwrap_or("(no username yet)"),
-            s["path"].as_str().unwrap_or("?"),
+            s["folder"].as_str().unwrap_or("?"),
             s["last_sync"].as_str().unwrap_or("never"),
             match s["last_error"].as_str() {
                 Some(e) => format!("ERROR: {e}"),
@@ -394,7 +394,7 @@ fn souls(client: &Client) -> Result<()> {
                 ),
             }
         );
-        match (s["root"].as_str(), s["names_error"].as_str()) {
+        match (s["base"].as_str(), s["names_error"].as_str()) {
             (Some(root), _) => println!("      addresses start {root}ravel/"),
             (None, Some(e)) => println!("      ADDRESSES: {e}"),
             (None, None) => {}

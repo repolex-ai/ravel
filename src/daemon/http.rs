@@ -151,10 +151,9 @@ async fn souls(State(d): State<Shared>) -> Json<Value> {
         .iter()
         .map(|s| {
             let st = d.state_of(&s.id);
-            // The same three fields gitlexd reports for this soul. A repo
-            // whose .lex/repo.yml cannot be read as a root says why.
+            // A repo whose .lex/repo.yml cannot be read as a base says why.
             let names = crate::names::Names::for_soul(&s.path);
-            let (root, squad, username, names_error) = match &names {
+            let (base, org, store, names_error) = match &names {
                 Ok(n) => (
                     Some(n.root().to_string()),
                     n.squad().map(str::to_string),
@@ -163,20 +162,22 @@ async fn souls(State(d): State<Shared>) -> Json<Value> {
                 ),
                 Err(e) => (None, None, None, Some(format!("{e:#}"))),
             };
+            let folder = s.path.display().to_string();
             json!({
-                // The name a caller uses in a URL. Null for a repo with no
-                // username: it is backed up, and cannot be asked for yet.
-                // org and store are what a URL takes: /ravel/{org}/{store}/...
-                // Null for a repo with no squad and username: it is backed
-                // up, and cannot be asked for yet.
-                "org": squad,
-                "store": username,
-                "genesis": s.genesis,
-                "root": root,
-                "squad": squad,
-                "username": username,
+                // The five fields every daemon's store list carries. org and
+                // store are what a URL takes: /ravel/{org}/{store}/...
+                // Both are null for a repo with no squad and username: it is
+                // backed up, and cannot be asked for yet.
+                "org": org,
+                "store": store,
+                "base": base,
+                "folder": folder,
+                "as_of": { "last_sync": st.last_sync, "passes": st.passes },
+                // The names base and folder had before; they go in the
+                // release after this one.
+                "root": base,
+                "path": folder,
                 "names_error": names_error,
-                "path": s.path.display().to_string(),
                 "last_sync": st.last_sync,
                 "last_error": st.last_error,
                 "passes": st.passes,
