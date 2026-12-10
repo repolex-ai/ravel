@@ -734,11 +734,40 @@ pub fn agy_transcript_for(brain: &Path, conversation_id: &str) -> Option<AgyConv
 /// written) it is current.
 ///
 /// Returns `workspace path → conversation ids`, in first-seen order.
+///
+/// Every soul's pass asks for the same file, so it is parsed once and kept
+/// until its size or modification time changes.
 pub fn agy_workspace_map(store_root: &Path) -> Result<Vec<(String, Vec<String>)>> {
+    type Held = (
+        u64,
+        Option<std::time::SystemTime>,
+        Vec<(String, Vec<String>)>,
+    );
+    static HELD: std::sync::OnceLock<
+        std::sync::Mutex<std::collections::HashMap<std::path::PathBuf, Held>>,
+    > = std::sync::OnceLock::new();
     let path = store_root.join("history.jsonl");
-    let Ok(text) = std::fs::read_to_string(&path) else {
-        return Ok(Vec::new());
+    let meta = match std::fs::metadata(&path) {
+        Ok(m) => m,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
+        Err(e) => return Err(e).with_context(|| format!("read {}", path.display())),
     };
+    let stamp = (meta.len(), meta.modified().ok());
+    let held = HELD.get_or_init(Default::default);
+    if let Some((len, at, map)) = held.lock().ok().and_then(|h| h.get(&path).cloned()) {
+        if (len, at) == stamp {
+            return Ok(map);
+        }
+    }
+    let map = parse_agy_history(&path)?;
+    if let Ok(mut h) = held.lock() {
+        h.insert(path, (stamp.0, stamp.1, map.clone()));
+    }
+    Ok(map)
+}
+
+fn parse_agy_history(path: &Path) -> Result<Vec<(String, Vec<String>)>> {
+    let text = std::fs::read_to_string(path).with_context(|| format!("read {}", path.display()))?;
     let mut order: Vec<String> = Vec::new();
     let mut map: std::collections::HashMap<String, Vec<String>> = Default::default();
     for line in text.lines() {
@@ -1280,6 +1309,13 @@ pub fn sync_soul_among(
         // when this pass brings it nothing new.
         graph::keep_recent(&store, &names, &[])?;
         let mut manifest = read_manifest(repo);
+        // The files that hold another soul's turns, sorted, so each file
+        // asks by its own prefix instead of scanning the whole manifest.
+        let foreign: std::collections::BTreeSet<String> = manifest
+            .keys()
+            .filter(|k| k.starts_with("foreign:"))
+            .cloned()
+            .collect();
         for name in &handed_names {
             manifest.insert(format!("handed:{name}"), 1);
         }
@@ -1369,7 +1405,11 @@ pub fn sync_soul_among(
             // prompt.
             let handed = manifest.contains_key(&format!("handed:{name}"));
             let away_key = format!("foreign:{name} ");
-            let mixed = handed || manifest.keys().any(|k| k.starts_with(&away_key));
+            let mixed = handed
+                || foreign
+                    .range(away_key.clone()..)
+                    .next()
+                    .is_some_and(|k| k.starts_with(&away_key));
             let from = if mixed { 0 } else { from };
             let mut unread = match read_unread(&path, from) {
                 Ok(u) => u,
