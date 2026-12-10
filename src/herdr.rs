@@ -154,10 +154,10 @@ mod tests {
         }
     }
 
-    const SOUL: &str = "9bdf2afa2a49bfac1b6d6ff7f5f3ab34f04ed44b";
+    const SOUL: &str = "1111aaaa2222bbbb3333cccc4444dddd5555eeee";
 
     fn line() -> String {
-        format!("--herdr v=1 from=th34 pane=w9:p1 session=80992ee3-b99f soul={SOUL}--")
+        format!("--herdr v=1 from=th34 pane=w9:p1 session=0a1b2c3d-4e5f soul={SOUL}--")
     }
 
     #[test]
@@ -165,7 +165,7 @@ mod tests {
         let want = SenderClaim {
             from: Some("th34".into()),
             pane: Some("w9:p1".into()),
-            session: Some("80992ee3-b99f".into()),
+            session: Some("0a1b2c3d-4e5f".into()),
             soul: Some(SOUL.into()),
             user: None,
         };
@@ -202,7 +202,7 @@ mod tests {
     #[test]
     fn an_empty_name_a_short_soul_and_reserved_keys_are_left_out() {
         let c = sender_claim(
-            "--herdr v=1 from= pane=w1:p1 soul=9bdf2a id=00ff re=11ee sig=abc later=1--\nbody",
+            "--herdr v=1 from= pane=w1:p1 soul=1111aa id=00ff re=11ee sig=abc later=1--\nbody",
         )
         .unwrap();
         assert_eq!(

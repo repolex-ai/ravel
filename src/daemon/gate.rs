@@ -200,9 +200,9 @@ mod tests {
     use super::*;
     use AuthMode::{Enforced, Permissive};
 
-    const ME: &str = "9bdf2afa2a49bfac1b6d6ff7f5f3ab34f04ed44b";
-    const OTHER: &str = "b5f080a1bd3c1c143c7397f8835157363e990d7b";
-    const BOSS: &str = "4d2437304347fdb68873e076f8909a035e01c4c5";
+    const ME: &str = "1111aaaa2222bbbb3333cccc4444dddd5555eeee";
+    const OTHER: &str = "6666ffff7777aaaa8888bbbb9999cccc0000dddd";
+    const BOSS: &str = "abcdef0123456789abcdef0123456789abcdef01";
     const READ_ME: Needs<'static> = Needs::ReadSoul("orchard", "juniper");
     const WRITE_ME: Needs<'static> = Needs::WriteSoul("orchard", "juniper");
 
