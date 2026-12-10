@@ -267,8 +267,18 @@ pub fn claude_sessions_dir_for(repo: &Path) -> Result<PathBuf> {
 /// nested transcripts (114 MB) that no backup had ever touched.
 pub fn walk_jsonl(root: &Path) -> Vec<PathBuf> {
     fn go(dir: &Path, out: &mut Vec<PathBuf>) {
-        let Ok(rd) = std::fs::read_dir(dir) else {
-            return;
+        let rd = match std::fs::read_dir(dir) {
+            Ok(rd) => rd,
+            // A folder that is not there holds nothing; one that cannot be
+            // read holds transcripts nobody is backing up.
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return,
+            Err(e) => {
+                eprintln!(
+                    "[raveld] cannot read {}: {e}; nothing under it is backed up",
+                    dir.display()
+                );
+                return;
+            }
         };
         for e in rd.filter_map(|e| e.ok()) {
             let p = e.path();
@@ -518,11 +528,13 @@ fn names_another_soul(jsonl: &str, here: &Path, others: &[PathBuf]) -> bool {
 /// that belong to another soul, by what this soul's last pass recorded: all
 /// turns not taken here, for a file handed over from another soul; the turns
 /// taken in another soul's folder, for this soul's own file. `None` for a file
-/// that holds only this soul's turns, which is nearly every file.
+/// that holds only this soul's turns, which is nearly every file. An error
+/// when the file is known to be shared and cannot be read: its turns must not
+/// then pass for this soul's own.
 pub(crate) fn turns_of_other_souls(
     repo: &Path,
     name: &str,
-) -> Option<std::collections::HashSet<String>> {
+) -> Result<Option<std::collections::HashSet<String>>> {
     let manifest = read_manifest(repo);
     let handed = manifest.contains_key(&format!("handed:{name}"));
     let away_key = format!("foreign:{name} ");
@@ -531,11 +543,13 @@ pub(crate) fn turns_of_other_souls(
         .filter_map(|k| k.strip_prefix(&away_key).map(PathBuf::from))
         .collect();
     if !handed && away.is_empty() {
-        return None;
+        return Ok(None);
     }
-    let text = std::fs::read_to_string(repo.join(TRANSCRIPTS_SUBDIR).join(name)).ok()?;
+    let file = repo.join(TRANSCRIPTS_SUBDIR).join(name);
+    let text = std::fs::read_to_string(&file)
+        .with_context(|| format!("read {} to tell whose turns it holds", file.display()))?;
     let mut places: std::collections::HashMap<String, Place> = Default::default();
-    Some(
+    Ok(Some(
         sittings(&text)
             .into_iter()
             .filter(|(_, cwd)| {
@@ -550,7 +564,7 @@ pub(crate) fn turns_of_other_souls(
             })
             .map(|(id, _)| id)
             .collect(),
-    )
+    ))
 }
 
 /// The events of transcript `id` that no other transcript in the store holds.
@@ -1587,16 +1601,27 @@ fn tsv_is_stale(path: &Path) -> bool {
 /// An ingest manifest: `<key>\t<value>` per line. A manifest written under an
 /// older [`TURN_PROJECTION`] reads as empty.
 fn read_tsv(path: &Path) -> std::collections::HashMap<String, String> {
-    let mut m: std::collections::HashMap<String, String> = std::fs::read_to_string(path)
-        .map(|s| {
-            s.lines()
-                .filter_map(|l| {
-                    let (k, v) = l.split_once('\t')?;
-                    Some((k.to_string(), v.to_string()))
-                })
-                .collect()
+    let text = match std::fs::read_to_string(path) {
+        Ok(s) => s,
+        Err(e) => {
+            // No manifest yet is the first pass. Any other failure empties
+            // it, and every conversation is then read again from the start.
+            if e.kind() != std::io::ErrorKind::NotFound {
+                eprintln!(
+                    "[raveld] cannot read {}: {e}; reading every conversation again",
+                    path.display()
+                );
+            }
+            String::new()
+        }
+    };
+    let mut m: std::collections::HashMap<String, String> = text
+        .lines()
+        .filter_map(|l| {
+            let (k, v) = l.split_once('\t')?;
+            Some((k.to_string(), v.to_string()))
         })
-        .unwrap_or_default();
+        .collect();
     if m.remove(PROJECTION_KEY).as_deref() != Some(TURN_PROJECTION) {
         m.clear();
     }
@@ -3426,6 +3451,7 @@ mod moved_session_tests {
         let theirs = |repo: &Path| {
             let mut v: Vec<String> = turns_of_other_souls(repo, "s1.jsonl")
                 .unwrap()
+                .unwrap()
                 .into_iter()
                 .collect();
             v.sort();
@@ -3520,7 +3546,7 @@ mod moved_session_tests {
         let st = sync_soul_among(&a, Some(&src), &nb).unwrap();
         assert_eq!(st.turns, 1, "only the new line is read");
         assert!(st.handed_out.is_empty());
-        assert!(turns_of_other_souls(&a, "s.jsonl").is_none());
+        assert!(turns_of_other_souls(&a, "s.jsonl").unwrap().is_none());
         fs::remove_dir_all(&base).ok();
     }
 }
