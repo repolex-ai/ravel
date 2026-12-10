@@ -1,7 +1,7 @@
 //! Claude Code dialect adapter: real session JSONL → generic `Event`s.
 //!
 //! This is the ADAPTER, not the engine. It knows the Claude Code line shape
-//! (verified empirically Day 39 across 49.7k real lines). It hands the engine
+//! (verified empirically against real sessions). It hands the engine
 //! generic Events + a partition string; the engine never sees the dialect.
 
 use crate::{Event, SourceKind, TextSpan};
@@ -10,7 +10,7 @@ use serde_json::Value;
 
 /// Parse one Claude Code `.jsonl` transcript into generic Events.
 ///
-/// Spike scope: keep only the conversational turns (`type` = user|assistant) —
+/// Scope: keep only the conversational turns (`type` = user|assistant) —
 /// the things readers anchor to. Bookkeeping line-types (file-history-snapshot,
 /// permission-mode, …) are faithfully *recognized* but skipped here; the full
 /// 15-type projection is later work. We extract the spine (parentUuid), the
@@ -82,7 +82,7 @@ pub fn parse_transcript(jsonl: &str) -> Result<Vec<Event>> {
 /// Pull the concatenated text from a `message` object, WITH a provenance map.
 ///
 /// `content` is either a plain string (the human's typed turn → AUTHORED) or a
-/// list of blocks. We now extract EVERY text-bearing block, not just `text`
+/// list of blocks. We extract EVERY text-bearing block, not just `text`
 /// blocks, and tag each with its `SourceKind` so readers can tell a live
 /// emission from one merely quoted inside a tool result:
 ///   - `text`         → Authored   (human text, or the assistant's prose)
@@ -94,9 +94,8 @@ pub fn parse_transcript(jsonl: &str) -> Result<Vec<Event>> {
 ///
 /// `thinking` blocks are NOT joined into `text` — reasoning is not spoken prose
 /// and must not pollute what a reader scans. They go to `Event::thinking` via
-/// [`extract_thinking`]; before 2026-08-26 they were silently discarded by the
-/// catch-all arm below, which was a lossless-ingest violation with 750 blocks
-/// behind it in spaceGOAT's own mirror alone.
+/// [`extract_thinking`], never to the catch-all arm below: discarding them
+/// would break lossless ingest.
 fn extract_text(message: Option<&Value>) -> (Option<String>, Vec<TextSpan>) {
     let Some(content) = message.and_then(|m| m.get("content")) else {
         return (None, Vec::new());

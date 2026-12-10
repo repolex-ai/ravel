@@ -57,7 +57,7 @@ fn internal(e: impl std::fmt::Display) -> ApiError {
 /// it up on a port of its own.
 pub fn router(d: Shared) -> Router {
     Router::new()
-        // The stack's one URL shape (goodlux, 2026-11-20):
+        // The stack's one URL shape (per goodlux):
         // /{daemon}/{org}/{store}/..., org = squad, store = username. The
         // path reads the way the store's addresses do. Calls that name no
         // store sit directly under /ravel.
@@ -490,7 +490,7 @@ async fn memory_open(
 }
 
 /// How far a soul's memory has got, for a UI's soul list: whether it is
-/// done, not just how big it is (w3bl0rd, 2026-10-05). `turns` counts
+/// done, not just how big it is. `turns` counts
 /// distinct Turn nodes in the store; `turns_read` is turns the reader has
 /// read; `pending_blocks` are OptMem merges due and not written.
 async fn memory_progress(
@@ -614,8 +614,8 @@ async fn soul_stats(
     // One count at a time per store, and its answer stands for
     // STATS_STAND_FOR: every caller that arrives meanwhile waits for that one
     // count instead of starting its own. The count reads every statement
-    // nine times (27 s and over 1 GB on a 454,000-turn store), is not
-    // stopped by a hang-up, and before 0.11.4 a page that asked on a timer
+    // nine times (tens of seconds and over a gigabyte on a large store), is
+    // not stopped by a hang-up, and without this a page that asks on a timer
     // could start any number of them side by side.
     let slot = {
         let mut all = stats_kept().lock().unwrap();
@@ -750,9 +750,7 @@ async fn listed_while_answered(
 
 /// Signals that would end the process without a word, caught and written to
 /// the log instead; the daemon stays up. With these named, a daemon that is
-/// gone with no last line was killed outright (SIGKILL) or crashed below Rust:
-/// on 2026-11-21 it vanished after 08:00:13 with nothing written, and nobody
-/// could say which.
+/// gone with no last line was killed outright (SIGKILL) or crashed below Rust.
 async fn name_every_other_signal() {
     use tokio::signal::unix::{signal, SignalKind};
     let kinds = [
@@ -797,12 +795,10 @@ fn answer(
     let names = crate::names::Names::for_soul(&soul.path)?;
     // The token is given to the evaluator, so a query past its time limit,
     // or one whose caller has hung up, ends instead of running on in its
-    // seat. From 0.11.9 to 0.11.12 it was withheld: on 2026-11-21 a cancel
-    // was blamed for raveld going from 6.2 GB to 12.4 GB. That growth was the
-    // store's own fault (a reader beside a writer; see `graph::reading`),
-    // had begun before the cancel, and is fixed. Measured since, on a copy of
-    // a real store: a query that otherwise runs past 30 s, cancelled at 2 s,
-    // ends at 2.04 s. What spareval does on a cancel is turn each row still
+    // seat. A cancel does not make raveld's memory grow: that growth comes
+    // from a reader beside a writer (see `graph::reading`). On a copy of a
+    // real store, a query that otherwise runs past 30 s, cancelled at 2 s,
+    // ends a moment after 2 s. What spareval does on a cancel is turn each row still
     // to come into an error, so a cancelled query can still cost a moment;
     // raveld's own memory watch stands behind it.
     let (results, report) = crate::outside::run_until(&store, text, names.root(), Some(stop))?;
@@ -839,8 +835,7 @@ fn answer(
 
 /// How many outside queries one store runs at once. One more is refused
 /// with 503 rather than queued: a reader on a timer whose question takes
-/// longer than its interval otherwise stacks work without end (2026-11-21,
-/// an 8 s question asked every 4 s).
+/// longer than its interval otherwise stacks work without end.
 const QUERIES_AT_ONCE: usize = 4;
 /// A query still running after this long is stopped and answered 503.
 const QUERY_TIME_LIMIT: std::time::Duration = std::time::Duration::from_secs(30);
@@ -887,9 +882,8 @@ const MEMORY_IS_NOTED: u64 = 3 << 30;
 const MEMORY_STOPS_QUERIES: u64 = 4 << 30;
 /// raveld ends itself when it holds this much: a daemon that is down is
 /// found in a minute, one that fills swap freezes the whole machine, and
-/// this Mac's memory is shared with the GPU that runs the models (12 GB
-/// until 0.11.8; goodlux, 2026-11-21: that is far too much)
-/// (2026-11-21: 84 GB held, 75 of 76 GB of swap used).
+/// this Mac's memory is shared with the GPU that runs the models, so the
+/// cap is kept low (per goodlux).
 const MEMORY_ENDS_RAVELD: u64 = 6 << 30;
 
 /// A running query, as the memory watch needs to see it.
@@ -924,8 +918,8 @@ impl Drop for Listed {
 }
 
 /// The memory this process holds as macOS counts it against the machine:
-/// resident plus compressed. `ps` RSS misses the compressed part, which on
-/// 2026-11-21 was 82 of the 84 GB.
+/// resident plus compressed. `ps` RSS misses the compressed part, which can be
+/// nearly all of it.
 #[cfg(target_os = "macos")]
 fn memory_held() -> Option<u64> {
     let mut info = std::mem::MaybeUninit::<libc::rusage_info_v2>::zeroed();

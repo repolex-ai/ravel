@@ -6,8 +6,7 @@
 //!
 //! The source is the account export from claude.ai (Settings → Privacy →
 //! Export data): a directory holding `conversations.json`, `projects.json`,
-//! `memories.json` and `users.json`. Measured on the 2026-04-06 export
-//! (1,463 conversations, 31,353 messages, 2023-11 → 2026-04):
+//! `memories.json` and `users.json`. Measured on a real export:
 //!
 //! 1. **Every message has a `uuid`, unique across the export.** It is the
 //!    idempotency key, exactly as a Claude Code record's `uuid` is, so a turn

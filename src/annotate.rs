@@ -17,12 +17,12 @@
 //!
 //! The reified proposition is the WORLD-claim — "this event exhibits X" — and it
 //! is never asserted: a detection is an unasserted CLAIM carrying detector
-//! metadata, which is exactly the belief semantics we want (the Day-37 thesis).
+//! metadata, which is exactly the belief semantics we want.
 //! The subject must be the EVENT, not the annotation: reifying a statement about
 //! the annotation would just restate metadata the annotation already asserts,
-//! leaving the actual detection asserted-by-implication. (The original spike had
-//! this right — `<<( turn ravel:detected ... )>>` — the emojikey promotion
-//! drifted.) claim → ann via prov:wasDerivedFrom joins belief to evidence.
+//! leaving the actual detection asserted-by-implication
+//! (`<<( turn ravel:detected ... )>>`). claim → ann via prov:wasDerivedFrom
+//! joins belief to evidence.
 //! RDF 1.2 triple term = `<<( s p o )>>` (PARENS, object-position) +
 //! `rdf:reifies` — squad standard, NOT RDF-star `<< >>`.
 //!
@@ -124,8 +124,7 @@ pub fn annotation_nt_with(
         // about a non-thing; malformed would embed IRI-breaking bytes. Five
         // triples depend on this id (eventId, atTurn, prov:used, and the
         // reified claim's subject) — the run stops here, not in a downstream
-        // query returning wrong-but-plausible joins. (w3bl0rd flinch-audit,
-        // Day 41: empty caught by SG, malformed layer caught by the audit.)
+        // query returning wrong-but-plausible joins.
         crate::project::validate_event_id(&ann.event_id).map_err(|e| {
             anyhow::anyhow!(
                 "annotation from reader '{}' (type '{}', span {}..{}): {e}",
@@ -398,7 +397,7 @@ mod tests {
 
     #[test]
     fn empty_event_id_fails_loud() {
-        // the flinch test (w3bl0rd's audit, Day 41): an empty event_id must
+        // the flinch test: an empty event_id must
         // REFUSE, not silently derive a claim anchored to the bare partition
         // prefix. Healthy annotations continue to project fine.
         let mut anns = emojikey_read(&[ev("e1", "[ME|🐐]~[CONTENT|⚙️]~[YOU|🤝]")]);
@@ -407,7 +406,7 @@ mod tests {
             panic!("empty event_id must refuse to project");
         };
         assert!(e.to_string().contains("empty event_id"));
-        // malformed layer (the audit's catch): non-empty but IRI-unsafe must
+        // malformed layer: non-empty but IRI-unsafe must
         // also refuse — VALIDATED, not mangled (mangling identity keys can
         // collide two distinct ids into one IRI)
         let mut bad = emojikey_read(&[ev("e1", "[ME|🐐]~[CONTENT|⚙️]~[YOU|🤝]")]);

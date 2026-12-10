@@ -20,8 +20,7 @@ pub fn event_iri(partition: &str, event_id: &str) -> String {
 /// robustness. The claude-code adapter sources event_id from JSONL uuids (hex +
 /// hyphens); the agy adapter synthesizes `<conversation-uuid>:<step_index>`.
 ///
-/// `:` was added to the allowlist on 2026-08-26 when the agy adapter — the
-/// first non-UUID dialect, which this gate was written to catch — hit it. It is
+/// `:` is in the allowlist for the agy adapter, a non-UUID dialect. It is
 /// a deliberate WIDENING, not a mangle: `:` is a legal `pchar` in an IRI path
 /// segment (RFC 3987), and since neither a UUID nor a decimal index can contain
 /// one, no two distinct agy ids can collide through it and no agy id can
@@ -62,8 +61,8 @@ impl Who {
     }
 }
 
-/// Who wrote a turn, as `ravel:author` states it (ruled by goodlux,
-/// 2026-11-22; subtexture.ttl 0.7.0): `{username}-on-{model}` for a reply
+/// Who wrote a turn, as `ravel:author` states it (per goodlux;
+/// subtexture.ttl 0.7.0): `{username}-on-{model}` for a reply
 /// whose record names its model, the bare username when it names none, the
 /// bare username for a person always. A herdr sender line names its own
 /// user, bare: it is that sender's word, like every `claimedSender*`. None

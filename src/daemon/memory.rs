@@ -1,5 +1,5 @@
-//! raveld keeps every soul's memory up to date by itself (goodlux,
-//! 2026-11-05: auto-update inside ravel, no crontab, subscription first).
+//! raveld keeps every soul's memory up to date by itself (per goodlux:
+//! auto-update inside ravel, no crontab, subscription first).
 //!
 //! Every [`MEMORY_INTERVAL`], for each soul whose transcripts gained turns:
 //!

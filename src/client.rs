@@ -1,5 +1,5 @@
 //! What `ravel` and `raveld status` share: where the daemon is, whether it
-//! answers, and starting it when it does not (goodlux, 2026-09-22: the
+//! answers, and starting it when it does not (per goodlux: the
 //! command line stays, and it starts raveld itself).
 
 use crate::daemon::config::{self, DaemonConfig};
@@ -83,7 +83,7 @@ impl Client {
     /// The same caller, speaking to gitlexd instead of raveld: stored
     /// queries live in git-lex repositories, and every tool fetches them
     /// from gitlexd with its parameters already filled in (stored-query
-    /// spec, goodlux 2026-11-27). The same token says who is asking.
+    /// spec). The same token says who is asking.
     pub fn gitlexd(&self) -> Self {
         Self {
             base: GITLEXD.to_string(),

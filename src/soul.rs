@@ -6,10 +6,10 @@
 //!
 //! Every address in a store starts with that soul's root,
 //! `https://repolex.ai/{squad}/{user}/`, the same root git-lex gives it
-//! (address ruling by goodlux, 2026-11-19). [`crate::names::Names`] builds
-//! every one of them. Before 0.10.0 all souls shared
-//! `https://repolex.ai/ravel/…`, and before that an opaque
-//! `urn:soul:<genesis>:…`; [`crate::readdress`] moves a store off the former.
+//! (per goodlux). [`crate::names::Names`] builds every one of them. Older
+//! stores use the root all souls shared, `https://repolex.ai/ravel/…`, or an
+//! opaque `urn:soul:<genesis>:…`; [`crate::readdress`] moves a store off the
+//! former.
 //!
 //! The join with another engine's store rides the shared root, the time
 //! anchor (`xsd:dateTime`, RFC 3339, identical on both sides), and explicit

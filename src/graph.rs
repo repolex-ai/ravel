@@ -213,14 +213,14 @@ pub fn flush_held_stores() {
 // (oxigraph 0.5.9 storage/rocksdb.rs: `if let Err(e) = self.iter.status()
 // { return Some(Err(e)) }`), and spareval's joins push each error onto a
 // Vec and keep reading (spareval 0.2.6 eval.rs, `errors.push`). One query
-// caught that way grows by gigabytes until the process is killed: raveld,
-// 2026-11-21, 84 GB and then 12.4 GB. Reproduced by
-// `outside::tests::real_reader_beside_writer`; mechanism found with
-// tr1pl3x.
+// caught that way grows by gigabytes until the process is killed.
+// Reproduced by `outside::tests::real_reader_beside_writer`.
 //
-// Until raveld keeps one shared Store per soul, every reader in this process
-// holds [`reading`] for as long as its handle is open, and every writer
-// holds [`writing`]: many readers together, or one writer alone.
+// raveld keeps one shared Store per soul ([`keep_stores_open`]), so its
+// readers never open a second instance. A process that opens and closes
+// (the command line, the tests) can: there, and in raveld as well, every
+// reader holds [`reading`] for as long as its handle is open, and every
+// writer holds [`writing`]: many readers together, or one writer alone.
 
 #[derive(Default)]
 struct Turnstile {
@@ -307,9 +307,10 @@ pub fn open_read_only(path: impl AsRef<Path>) -> Result<Store> {
     }
     // A read-only open lists the store's log files while the writer may be
     // rotating them; one vanishing mid-open fails it with "No such file …
-    // .log" (selkie, 2026-11-01). The next open sees the new set, so it is
-    // tried five times over about two seconds, then fails loud. One shared
-    // handle per soul in raveld would end the race; this bounds it.
+    // .log". The next open sees the new set, so it is
+    // tried five times over about two seconds, then fails loud. raveld
+    // never gets here (it reads through its held handle); this bounds the
+    // race for a process that opens and closes.
     let mut last = None;
     for k in 0..5 {
         match Store::open_read_only(path.as_ref()) {
@@ -498,11 +499,11 @@ fn instant(ts: &str) -> i64 {
 /// and nothing else. It does not hold a copy of the turns: a question with
 /// no GRAPH is asked of every graph together, and a statement stored in two
 /// graphs comes back twice, so copies would show the newest turns double in
-/// every ordinary question (tested, 2026-11-22). A turn's own statements
+/// every ordinary question. A turn's own statements
 /// stay only in its transcript's graph.
 ///
 /// The graph is described as a `ravel:NamedGraph` with the store's owner and
-/// `private` (direction by goodlux, 2026-11-22: a sliding window in a named
+/// `private` (per goodlux: a sliding window in a named
 /// graph, as git-lex keeps `git-lex/NamedGraph/now`, and no per-day property).
 ///
 /// Listed once from the whole store when the graph is not there yet; after
@@ -969,9 +970,8 @@ mod tests {
         assert_eq!(query_emojikeys(&store, None).unwrap().len(), 1);
     }
 
-    /// Two souls' stores once held exactly 2,500 transcript graphs each
-    /// (goodlux asked, 2026-11-20, whether that was a ceiling). It is not:
-    /// a store on disk takes 2,600 and reports every one.
+    /// A store has no ceiling at 2,500 transcript graphs: a store on disk
+    /// takes 2,600 and reports every one.
     #[test]
     fn a_store_has_no_ceiling_at_2500_graphs() {
         let dir = std::env::temp_dir().join(format!("ravel-2600-{}", std::process::id()));

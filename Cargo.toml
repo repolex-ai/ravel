@@ -12,7 +12,7 @@ path = "src/lib.rs"
 
 # raveld — the daemon. One per machine; the only process that writes a soul's
 # transcript store. Mirrors and ingests every registered soul on its own
-# schedule. There are no hooks (goodlux, 2026-09-22).
+# schedule. There are no hooks (per goodlux).
 [[bin]]
 name = "raveld"
 path = "src/bin/raveld.rs"

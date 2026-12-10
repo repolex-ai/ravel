@@ -1,8 +1,8 @@
 //! The sender line on a herdr message.
 //!
 //! `herdr agent prompt` types a peer's text into a pane, so the harness files
-//! it as a turn written by the human. The squad's send command (th34,
-//! 2026-11-18) puts one fixed line first:
+//! it as a turn written by the human. The squad's send command puts one
+//! fixed line first:
 //!
 //! ```text
 //! --herdr v=1 from=<name> pane=<pane-id> session=<harness-session-id> soul=<40 hex> user=<username>--
@@ -11,7 +11,7 @@
 //! alone on the first line, the body unchanged after it. Everything on it is
 //! what the sender SAYS about itself: typed text, signed by nothing. ravel
 //! records it as claimed. Its `user` also becomes the turn's `ravel:author`
-//! (goodlux, 2026-11-22), which is itself a self-reported name and no proof.
+//! (per goodlux), which is itself a self-reported name and no proof.
 //!
 //! Read only at the very start of a turn that arrived as input, so a line
 //! quoted further down, or inside a reply, is never taken for a sender.
@@ -27,8 +27,8 @@ pub struct SenderClaim {
     /// The sender's first commit, all 40 characters. Dropped unless it is
     /// exactly 40 hex characters: a shortened id names more than one soul.
     pub soul: Option<String>,
-    /// The sender's permanent username (`soul.Soul.username`), added to the
-    /// line on 2026-11-19. Dropped unless it fits the stack's slug rule,
+    /// The sender's permanent username (`soul.Soul.username`); older lines
+    /// lack it. Dropped unless it fits the stack's slug rule,
     /// `^[a-z0-9]+(-[a-z0-9]+)*$`: it is the `{user}` part of an address.
     pub user: Option<String>,
 }
@@ -178,7 +178,7 @@ mod tests {
             line()
         );
         assert_eq!(sender_claim(&pasted), Some(want.clone()));
-        // As Claude Code really stored th34's first message, 2026-11-18.
+        // As Claude Code stores a pasted message: blank lines first.
         assert_eq!(sender_claim(&format!("\n\n{pasted}")), Some(want));
     }
 

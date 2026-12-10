@@ -9,8 +9,8 @@
 //! human's real go-aheads.
 //!
 //! The sender's own transcript holds the send: a Bash or run_command call
-//! `herdr agent prompt <target> "<text>"`, its text byte for byte (4RX:
-//! 311 of 469 of Kira's sends exact, 114 more by prefix), or a file the
+//! `herdr agent prompt <target> "<text>"`, its text byte for byte (most
+//! sends match exactly, most of the rest by prefix), or a file the
 //! sender wrote just before and sends as `"$(cat <file>)"`. Ravel mirrors
 //! every soul's transcripts, so a user turn whose text the sender sent
 //! shortly before is that peer's message. Anything unmatched stays the
@@ -140,9 +140,8 @@ fn timed_line_after(f: &mut std::fs::File, from: u64, upto: u64) -> Option<(u64,
 /// Where to start reading a Claude Code transcript so that every line written
 /// at or after `t` is read: the start of a line written before `t`, at most
 /// [`SEEK_WITHIN`] bytes early. A transcript is appended to in time order, so
-/// the place is found by halving, without reading the file (a 1 GB session
-/// was read whole every ten minutes to find sends of the last half hour,
-/// 2026-11-21).
+/// the place is found by halving, without reading the file (a session can
+/// pass a gigabyte, and only the sends of the last half hour are wanted).
 fn first_line_at(p: &Path, t: i64) -> u64 {
     const SEEK_WITHIN: u64 = 1 << 20;
     let Ok(mut f) = std::fs::File::open(p) else {
@@ -347,7 +346,7 @@ pub struct PeerIndex {
 }
 
 /// How long before a turn its send may have been made, and how far after
-/// (clock skew between transcripts): seen 2 s to 11 min on 4RX.
+/// (clock skew between transcripts can reach several minutes).
 const BEFORE: i64 = 30 * 60;
 const AFTER: i64 = 60;
 /// The flattened prefix of a turn that must appear in the send.
@@ -378,7 +377,7 @@ impl PeerIndex {
 
     /// Whether `text`, the first input of a conversation of `me`'s, is the
     /// prompt `me` opened a subagent with just before: the conversation is
-    /// that subagent's, not the soul's own (Kira, 2026-10-13: 870ad044).
+    /// that subagent's, not the soul's own.
     pub fn spawned(&self, me: &str, ts: &str, text: &str) -> bool {
         let Some(t) = unix(ts) else { return false };
         let key: String = flat(text).chars().take(KEY).collect();
@@ -401,8 +400,8 @@ impl PeerIndex {
     }
 
     /// Who sent `text` to `receiver` shortly before `ts`: the whole turn, or
-    /// a peer message embedded after the human's own words (herdr typed it
-    /// into the pane while the human was typing: W4R3Z, 2026-08-26).
+    /// a peer message embedded after the human's own words (herdr types it
+    /// into the pane even while the human is typing).
     pub fn sender_of(&self, receiver: &str, ts: &str, text: &str) -> Option<Sent> {
         let t = unix(ts)?;
         let all = flat(text);

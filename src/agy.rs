@@ -6,8 +6,7 @@
 //!
 //! The design this implements was settled in
 //! `subtexture/docs/ravel/2026_08_26_GEMINI_TRANSCRIPT_EXTRACTOR_SPEC.md`
-//! (spaceGOAT + Kira, 2026-08-26), measured against all five conversations on
-//! this machine. The three rules that matter:
+//! and measured against real conversations. The three rules that matter:
 //!
 //! 1. **`turnId = "<conversation-uuid>:<step_index>"`.** Gemini stamps no
 //!    per-record id. `step_index` is unique within a conversation (zero
@@ -93,8 +92,8 @@ pub struct Carry {
 /// `RUNNING` is a possible TERMINAL state, not merely a transient one.
 ///
 /// The client writes a step `RUNNING` and rewrites the same line to `DONE` when
-/// it finishes — but an interrupted step is never revisited. Conversations last
-/// touched in June still hold `RUNNING` steps two months on. So nothing in
+/// it finishes — but an interrupted step is never revisited. Conversations
+/// left untouched for months still hold `RUNNING` steps. So nothing in
 /// ravel may read this status as "the session is still live", wait for it to
 /// resolve, or use it to decide whether a file is finished.
 pub const RUNNING: &str = "RUNNING";
@@ -111,8 +110,8 @@ pub fn parse_transcript(jsonl: &str, conversation_id: &str) -> Result<AgyParse> 
 /// [`parse_transcript`] for lines added to a conversation since a reading
 /// that ended with `after`: the events come out as they would from the whole
 /// file. The client adds lines at the end and leaves the earlier ones alone
-/// (watched on a live session, 2026-11-22: 15 changes, each one new lines at
-/// the end, a step left `RUNNING` never rewritten), so a grown conversation
+/// (watched on a live session: every change was new lines at the end, and
+/// a step left `RUNNING` was never rewritten), so a grown conversation
 /// need not be read from its first line again.
 pub fn parse_after(jsonl: &str, conversation_id: &str, after: Option<&Carry>) -> Result<AgyParse> {
     let mut out = AgyParse::default();
@@ -156,10 +155,10 @@ pub fn parse_after(jsonl: &str, conversation_id: &str, after: Option<&Carry>) ->
     }
     rows.sort_by_key(|(i, _)| *i);
 
-    // The client sometimes appends the SAME line twice (seen 2026-09-22 on a
-    // live kira session: three step_index values each with two byte-identical
-    // RUNNING rows). One turn written twice is one turn: keep the first, count
-    // the rest. Two DIFFERENT rows under one index are two turns claiming one
+    // The client sometimes appends the SAME line twice (for example two
+    // byte-identical RUNNING rows under one step_index). One turn written
+    // twice is one turn: keep the first, count the rest. Two DIFFERENT rows under one
+    // index are two turns claiming one
     // key, and that is still refused rather than merged.
     rows.dedup_by(|b, a| {
         let same = a.0 == b.0 && a.1 == b.1;
@@ -287,8 +286,8 @@ pub fn parse_after(jsonl: &str, conversation_id: &str, after: Option<&Carry>) ->
                 .and_then(Value::as_str)
                 .filter(|s| !s.is_empty())
                 .map(str::to_string),
-            // Newer clients name the model on each reply (`gemini-4-neon-medium`,
-            // seen from 2026-11-19); older replies name none.
+            // Newer clients name the model on each reply (`gemini-4-neon-medium`);
+            // older replies name none.
             model: o
                 .get("model")
                 .and_then(Value::as_str)
@@ -622,7 +621,7 @@ mod tests {
         assert!(err.contains("duplicate step_index"), "got: {err}");
     }
 
-    /// The client's actual failure mode (kira, 2026-09-22): the SAME line
+    /// The client's actual failure mode: the SAME line
     /// appended twice. That is one turn, kept once and counted.
     #[test]
     fn identical_duplicate_rows_are_one_turn() {

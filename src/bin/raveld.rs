@@ -33,8 +33,8 @@
 //!
 //! "Every raveld" means: every process named raveld other than this one gets
 //! SIGTERM, then SIGKILL if it is still there five seconds later. Two daemons
-//! alive at once cost pan a morning (goodlux, 2026-09-04); start and stop
-//! must leave exactly one or zero.
+//! alive at once fight over the same stores; start and stop must leave
+//! exactly one or zero.
 
 use anyhow::Result;
 use ravel::client::{self, Client};
