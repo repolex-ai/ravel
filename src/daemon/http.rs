@@ -65,7 +65,11 @@ pub fn router(d: Shared) -> Router {
         .route("/ravel/stores", get(souls))
         .route("/ravel/sync", post(sync_all))
         .route("/ravel/shutdown", post(shutdown))
-        .route("/ravel/{org}/{store}/sparql", post(store_sparql))
+        .route("/ravel/whoami", get(whoami))
+        .route(
+            "/ravel/{org}/{store}/sparql",
+            post(store_sparql).get(store_sparql_get),
+        )
         .route("/ravel/{org}/{store}/query", post(soul_query))
         .route("/ravel/{org}/{store}/sync", post(sync_one))
         .route("/ravel/{org}/{store}/import", post(import_one))
@@ -1100,6 +1104,58 @@ async fn store_sparql(
             ))
         }
     };
+    sparql_answer(soul, text).await
+}
+
+/// The same query as the POST, with the text in `?query=` (SPARQL 1.1
+/// Protocol, query via GET).
+async fn store_sparql_get(
+    State(d): State<Shared>,
+    Path((org, store)): Path<(String, String)>,
+    Query(q): Query<QueryBody>,
+) -> Result<Response, ApiError> {
+    let soul = d.soul_named(&org, &store).map_err(not_found)?.clone();
+    sparql_answer(soul, q.query).await
+}
+
+/// Who the caller is, as raveld sees it. No header is a caller nobody has
+/// named; a header that is not a good token is refused.
+async fn whoami(
+    State(d): State<Shared>,
+    headers: axum::http::HeaderMap,
+) -> Result<Json<Value>, ApiError> {
+    let authorization = headers
+        .get(axum::http::header::AUTHORIZATION)
+        .map(|v| v.to_str().unwrap_or("\u{0}"));
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0);
+    let caller = d
+        .keys
+        .identify(authorization, now)
+        .map_err(|why| ApiError(StatusCode::UNAUTHORIZED, why.0))?;
+    let Some(c) = caller else {
+        return Ok(Json(json!({
+            "caller": null,
+            "note": "no Authorization header was sent, so the caller is unidentified. Send \"Authorization: Bearer <token>\", where the token is what `git lex identity token` prints",
+        })));
+    };
+    let machine_owner = matches!(d.keys.owner(), Ok(Some(o)) if o.matches(&c));
+    Ok(Json(json!({
+        "caller": {
+            "subject": c.subject,
+            "squad": c.squad,
+            "username": c.username,
+            "actor": c.actor,
+            "expires": c.expires,
+        },
+        "scope": c.scope,
+        "machine_owner": machine_owner,
+    })))
+}
+
+async fn sparql_answer(soul: super::registry::Soul, text: String) -> Result<Response, ApiError> {
     let (a, notes) = ask(soul, text).await?;
     let (ctype, out) = match a {
         Answer::Results(v) => ("application/sparql-results+json", v.to_string()),
@@ -1231,5 +1287,39 @@ mod tests {
             .unwrap();
         assert_eq!(h["identity"]["reads_need_a_token"], false);
         assert_eq!(h["identity"]["squaddies_with_a_key"], 0);
+    }
+
+    #[tokio::test]
+    async fn whoami_names_nobody_and_refuses_a_bad_token() {
+        let base = stand_up().await;
+        let c = reqwest::Client::new();
+        let w: Value = c
+            .get(format!("{base}/ravel/whoami"))
+            .send()
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
+        assert!(w["caller"].is_null());
+        assert!(w["note"].as_str().unwrap().contains("Authorization"));
+        let bad = c
+            .get(format!("{base}/ravel/whoami"))
+            .bearer_auth("abc.def.ghi");
+        assert_eq!(status(bad).await.0, 401);
+    }
+
+    #[tokio::test]
+    async fn sparql_by_get_reaches_the_same_handler() {
+        let base = stand_up().await;
+        let c = reqwest::Client::new();
+        // No such soul: the GET is routed and answers 404, not 405.
+        let r = c
+            .get(format!("{base}/ravel/7r1pl3f0rc3/nobody/sparql"))
+            .query(&[("query", "ASK {}")]);
+        assert_eq!(status(r).await.0, 404);
+        // No query text is a bad request.
+        let r = c.get(format!("{base}/ravel/7r1pl3f0rc3/nobody/sparql"));
+        assert_eq!(status(r).await.0, 400);
     }
 }
