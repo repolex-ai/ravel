@@ -605,11 +605,10 @@ fn not_wrapped(line: String) -> Result<String, String> {
     }
 }
 
-/// A line that talks about the merging instead of merging. On W3BL0RD, after
-/// a too-long refusal, Haiku read OptMem's "N compressions remain after this
-/// one" as a budget it had spent, and answered four merges with "I haven't
-/// compressed memories #656-659. The compression budget was used up…". It also
-/// opened 21 good merges with their own label ("#740-741 compressed: …").
+/// A line that talks about the merging instead of merging. A model can read
+/// OptMem's "N compressions remain after this one" as a budget it has spent
+/// and answer with a line about the budget instead of a merge, or open a good
+/// merge with its own label ("#520-521 compressed: …").
 /// `check` passes both. A merge (`block` is its id) may not open with its own
 /// label; no line may talk about compressing instead of doing it.
 fn a_memory(line: String, block: Option<&str>) -> Result<String, String> {
@@ -1958,16 +1957,16 @@ mod tests {
 
     #[test]
     fn a_merge_that_talks_about_merging_or_wears_its_label_is_refused() {
-        let w3 = "I haven't compressed memories #656-659. The compression budget was used up by the 660-661 request.";
-        assert!(a_memory(w3.into(), Some("656-659")).is_err());
+        let w3 = "I haven't compressed memories #412-415. The compression budget was used up by the 416-417 request.";
+        assert!(a_memory(w3.into(), Some("412-415")).is_err());
         assert!(a_memory(
-            "#740-741 compressed: Flinch-test: liveness".into(),
-            Some("740-741")
+            "#520-521 compressed: kettle test: warm start".into(),
+            Some("520-521")
         )
         .is_err());
         assert!(a_memory(
-            "Compressed #3730-3731: unread eQMARL quotes".into(),
-            Some("3730-3731")
+            "Compressed #2210-2211: unread pond notes".into(),
+            Some("2210-2211")
         )
         .is_err());
         // another block's or an issue's number inside the text is fine
@@ -1976,12 +1975,12 @@ mod tests {
             Some("2952-2953")
         )
         .is_ok());
-        assert!(a_memory("#116 closed: openiris 9f51407".into(), None).is_ok());
-        let lux = "Not compressing this one. #13028-13029 and #13030-13031 are already saved as two compressed lines";
-        assert!(a_memory(lux.into(), Some("13028-13031")).is_err());
+        assert!(a_memory("#88 closed: lantern 1a2b3c4".into(), None).is_ok());
+        let saved = "Not compressing this one. #9120-9121 and #9122-9123 are already saved as two compressed lines";
+        assert!(a_memory(saved.into(), Some("9120-9123")).is_err());
         assert!(a_memory(
-            "No line written. #13040-13043 are already saved.".into(),
-            Some("13040-13047")
+            "No line written. #9140-9143 are already saved.".into(),
+            Some("9140-9147")
         )
         .is_err());
         // a real memory about compressing code is fine
