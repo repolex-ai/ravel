@@ -135,9 +135,73 @@ pub fn drop_graph(store: &Store, graph: &NamedNode) -> Result<()> {
 
 /// Open (or create) the persistent store at `path`. Read-WRITE — takes the
 /// exclusive RocksDB lock; a concurrent reader must use `open_read_only`.
+///
+/// In a process that called [`keep_stores_open`], each store is opened once
+/// and every later open hands back that same handle.
 pub fn open(path: impl AsRef<Path>) -> Result<Store> {
+    if let Some(held) = held_stores() {
+        // The folder is made first, so its name is the same before the
+        // first open and after: a folder that does not exist yet cannot be
+        // resolved through its links.
+        std::fs::create_dir_all(path.as_ref())
+            .with_context(|| format!("create {}", path.as_ref().display()))?;
+        let key = store_key(path.as_ref());
+        let mut held = held
+            .lock()
+            .map_err(|_| anyhow::anyhow!("the open stores are poisoned"))?;
+        if let Some(s) = held.get(&key) {
+            return Ok(s.clone());
+        }
+        let s = Store::open(path.as_ref())
+            .with_context(|| format!("open oxigraph store at {}", path.as_ref().display()))?;
+        held.insert(key, s.clone());
+        return Ok(s);
+    }
     Store::open(path.as_ref())
         .with_context(|| format!("open oxigraph store at {}", path.as_ref().display()))
+}
+
+type HeldStores = std::sync::Mutex<std::collections::HashMap<std::path::PathBuf, Store>>;
+
+static HELD: std::sync::OnceLock<HeldStores> = std::sync::OnceLock::new();
+
+/// From now on, keep every store this process opens open, and hand the same
+/// handle to every reader and writer of it. raveld calls this once at start:
+/// each open of a RocksDB store writes a new info log and lists its files,
+/// and a reader with a handle of its own can be left iterating files the
+/// writer has removed. A command-line run and the tests open and close.
+pub fn keep_stores_open() {
+    HELD.get_or_init(Default::default);
+}
+
+fn held_stores() -> Option<&'static HeldStores> {
+    HELD.get()
+}
+
+fn store_key(path: &Path) -> std::path::PathBuf {
+    path.canonicalize().unwrap_or_else(|_| path.to_path_buf())
+}
+
+/// Close the held handle of the store at `path`, so the folder can be moved.
+/// The next open opens it again.
+pub fn release(path: &Path) {
+    if let Some(held) = held_stores() {
+        if let Ok(mut held) = held.lock() {
+            held.remove(&store_key(path));
+        }
+    }
+}
+
+/// Write every held store's memory tables to disk. raveld calls this on its
+/// way out, so a restart does not replay the write-ahead logs.
+pub fn flush_held_stores() {
+    let Some(held) = held_stores() else { return };
+    let Ok(held) = held.lock() else { return };
+    for (path, s) in held.iter() {
+        if let Err(e) = s.flush() {
+            eprintln!("[raveld] flush {}: {e}", path.display());
+        }
+    }
 }
 
 // ───────────────── readers and the writer never overlap ─────────────────
@@ -236,6 +300,11 @@ impl Drop for Writing {
 /// Open the store read-only (shared lock — many readers, or a reader beside a
 /// writer). The path must already exist.
 pub fn open_read_only(path: impl AsRef<Path>) -> Result<Store> {
+    // A process that keeps its stores open reads through the one handle: a
+    // query runs on a snapshot of it, and nothing is opened or listed.
+    if held_stores().is_some() && path.as_ref().exists() {
+        return open(path);
+    }
     // A read-only open lists the store's log files while the writer may be
     // rotating them; one vanishing mid-open fails it with "No such file …
     // .log" (selkie, 2026-11-01). The next open sees the new set, so it is

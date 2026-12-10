@@ -69,10 +69,22 @@ pub fn is_old(store: &Store, names: &Names) -> Result<bool> {
 pub fn open_current(repo: &Path, names: &Names) -> Result<Store> {
     let store_dir = repo.join(crate::sync::STORE_SUBDIR);
     let store = graph::open(&store_dir)?;
+    // A store found current stays current: nothing writes old addresses.
+    // Checked once per store per process, not on every open.
+    static CURRENT: std::sync::OnceLock<std::sync::Mutex<std::collections::HashSet<PathBuf>>> =
+        std::sync::OnceLock::new();
+    let current = CURRENT.get_or_init(Default::default);
+    if current.lock().is_ok_and(|s| s.contains(&store_dir)) {
+        return Ok(store);
+    }
     if !is_old(&store, names)? {
+        if let Ok(mut s) = current.lock() {
+            s.insert(store_dir.clone());
+        }
         return Ok(store);
     }
     drop(store);
+    graph::release(&store_dir);
     eprintln!(
         "[raveld] {}: moving the store to {}",
         repo.display(),
@@ -87,6 +99,7 @@ pub fn open_current(repo: &Path, names: &Names) -> Result<Store> {
         moved.turns,
         moved.kept.display()
     );
+    graph::release(&store_dir);
     let store = graph::open(&store_dir)?;
     crate::memory_log::project_into(&store, repo, names)?;
     Ok(store)
