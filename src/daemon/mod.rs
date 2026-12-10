@@ -139,6 +139,22 @@ pub fn log(msg: impl AsRef<str>) {
     );
 }
 
+/// A pass that finished but could not read some files has not succeeded:
+/// the count and the first failure, or `None` when every file was read.
+fn unread_files(stats: &crate::sync::SyncStats) -> Option<String> {
+    let all: Vec<&String> = stats
+        .failed
+        .iter()
+        .chain(&stats.agy.failed)
+        .chain(&stats.claude_ai.failed)
+        .collect();
+    let first = all.first()?;
+    Some(format!(
+        "{} file(s) could not be read; first: {first}",
+        all.len()
+    ))
+}
+
 impl Daemon {
     pub fn open(cfg: DaemonConfig) -> Result<Self> {
         let (souls, mut problems) = registry::build(&cfg.souls);
@@ -327,7 +343,7 @@ impl Daemon {
         st.last_sync = Some(Local::now().to_rfc3339());
         match &res {
             Ok(stats) => {
-                st.last_error = None;
+                st.last_error = unread_files(stats);
                 let sum = SyncSummary::from(stats);
                 if sum.sessions + sum.agy_sessions + sum.claude_ai_conversations > 0 {
                     self.mark(&soul.id);

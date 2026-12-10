@@ -33,6 +33,11 @@ USAGE:
   ravel souls
       Every soul this machine's raveld serves, with its id and folder.
 
+  ravel daemon run | start | stop | restart | status [--json]
+      raveld itself. run stays in this terminal; start and restart detach
+      and return once it answers; start leaves a running raveld alone.
+      status --json prints what /ravel/health answers.
+
   ravel sync [<soul> [<sessions-dir>]]
       Back up and read in new conversations now. raveld does this every 30
       seconds on its own; run it when you cannot wait. <sessions-dir> reads
@@ -127,6 +132,15 @@ fn usage() -> ! {
 /// What optmem's index starts with, wherever it is shown.
 const OPTMEM_IS: &str = "optmem: ravel's adaptation of OptMem, the memory architecture by Victor Taelin (https://github.com/VictorTaelin/OptMem)";
 
+/// True when a word starting with `-` is not a flag its command takes.
+/// `--gliner` is taken only as the last word of `topology`.
+fn has_unknown_flag(args: &[&str]) -> bool {
+    let allowed_last = matches!(args, ["topology", .., "--gliner"]);
+    args.iter()
+        .enumerate()
+        .any(|(i, x)| x.starts_with('-') && !(allowed_last && i == args.len() - 1))
+}
+
 fn main() -> Result<()> {
     let mut args: Vec<String> = std::env::args().skip(1).collect();
     // `--json` is the one flag, and only `query` and `sparql` take it
@@ -146,15 +160,29 @@ fn main() -> Result<()> {
             print!("{}", help());
             return Ok(());
         }
+        // The daemon's lifecycle, handed to raveld as it stands: `stop` must
+        // not start one first, so this comes before the client is made.
+        ["daemon", verb @ ("run" | "start" | "stop" | "restart" | "status"), rest @ ..]
+            if rest.is_empty() || (*verb == "status" && rest == ["--json"]) =>
+        {
+            let bin = ravel::client::raveld_binary();
+            let code = std::process::Command::new(&bin)
+                .arg(verb)
+                .args(rest)
+                .status()
+                .with_context(|| format!("run {}", bin.display()))?
+                .code()
+                .unwrap_or(1);
+            std::process::exit(code);
+        }
         // `memory` became `biography` and `optmem` in 0.9.4-0.9.5 (goodlux,
         // 2026-11-12: the word was too general for one of many memories).
         ["memory", ..] => {
             eprintln!("ravel memory is gone: the whole story is `ravel biography`, and its tools are `ravel optmem` (open, recall, check, wake). `ravel --help` explains each.");
             std::process::exit(2);
         }
-        // ravel has no flags; `ravel optmem --help` must not be read as a
-        // soul id (w3bl0rd, 2026-10-05).
-        args if args.iter().any(|x| x.starts_with('-')) => usage(),
+        // A stray flag must not be read as a soul id.
+        args if has_unknown_flag(args) => usage(),
         _ => {}
     }
     match a.as_slice() {
@@ -1203,5 +1231,19 @@ mod tests {
         }
         assert!(!h.contains("): \n"), "a property without a description");
         assert!(h.contains("GRAPH ?g"));
+    }
+    #[test]
+    fn topology_takes_gliner_and_nothing_else_takes_a_flag() {
+        assert!(!super::has_unknown_flag(&[
+            "topology", "latest", "--gliner"
+        ]));
+        assert!(!super::has_unknown_flag(&[
+            "topology", "mysoul", "latest", "--gliner"
+        ]));
+        assert!(super::has_unknown_flag(&["topology", "--gliner", "latest"]));
+        assert!(super::has_unknown_flag(&["topology", "latest", "--other"]));
+        assert!(super::has_unknown_flag(&["optmem", "--help"]));
+        assert!(super::has_unknown_flag(&["status", "--gliner"]));
+        assert!(!super::has_unknown_flag(&["status", "mysoul"]));
     }
 }

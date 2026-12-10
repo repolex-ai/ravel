@@ -65,7 +65,11 @@ pub fn router(d: Shared) -> Router {
         .route("/ravel/stores", get(souls))
         .route("/ravel/sync", post(sync_all))
         .route("/ravel/shutdown", post(shutdown))
-        .route("/ravel/{org}/{store}/sparql", post(store_sparql))
+        .route("/ravel/whoami", get(whoami))
+        .route(
+            "/ravel/{org}/{store}/sparql",
+            post(store_sparql).get(store_sparql_get),
+        )
         .route("/ravel/{org}/{store}/query", post(soul_query))
         .route("/ravel/{org}/{store}/sync", post(sync_one))
         .route("/ravel/{org}/{store}/import", post(import_one))
@@ -132,13 +136,21 @@ async fn health(State(d): State<Shared>) -> Json<Value> {
         .filter(|what| !what.starts_with("GET /ravel/health "))
         .collect();
     let (bytes_by_store, store_bytes) = d.store_sizes();
+    // Souls whose last pass ended in an error or left files unread.
+    let failing: Vec<&str> = d
+        .souls
+        .iter()
+        .filter(|s| d.state_of(&s.id).last_error.is_some())
+        .map(|s| s.id.as_str())
+        .collect();
     Json(json!({
         "busy": !doing.is_empty(),
         "doing": doing,
         "last2h": super::doing::last_two_hours(),
         "store_bytes": store_bytes,
         "store_bytes_by_store": bytes_by_store,
-        "ok": true,
+        "ok": failing.is_empty() && d.problems.is_empty(),
+        "failing": failing,
         "version": env!("CARGO_PKG_VERSION"),
         "pid": std::process::id(),
         "uptime_secs": d.uptime().as_secs(),
@@ -832,7 +844,8 @@ impl Drop for Seat {
 /// At this much memory raveld writes what it is doing to the log, at most
 /// twice a minute. Nothing is stopped: this is how a rise gets a name.
 const MEMORY_IS_NOTED: u64 = 3 << 30;
-/// raveld stops every running query when it holds this much memory.
+/// At this much memory raveld logs every running query by name. A running
+/// query cannot be stopped; the log is how the one that grew is found.
 const MEMORY_STOPS_QUERIES: u64 = 4 << 30;
 /// raveld ends itself when it holds this much: a daemon that is down is
 /// found in a minute, one that fills swap freezes the whole machine, and
@@ -1100,6 +1113,58 @@ async fn store_sparql(
             ))
         }
     };
+    sparql_answer(soul, text).await
+}
+
+/// The same query as the POST, with the text in `?query=` (SPARQL 1.1
+/// Protocol, query via GET).
+async fn store_sparql_get(
+    State(d): State<Shared>,
+    Path((org, store)): Path<(String, String)>,
+    Query(q): Query<QueryBody>,
+) -> Result<Response, ApiError> {
+    let soul = d.soul_named(&org, &store).map_err(not_found)?.clone();
+    sparql_answer(soul, q.query).await
+}
+
+/// Who the caller is, as raveld sees it. No header is a caller nobody has
+/// named; a header that is not a good token is refused.
+async fn whoami(
+    State(d): State<Shared>,
+    headers: axum::http::HeaderMap,
+) -> Result<Json<Value>, ApiError> {
+    let authorization = headers
+        .get(axum::http::header::AUTHORIZATION)
+        .map(|v| v.to_str().unwrap_or("\u{0}"));
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0);
+    let caller = d
+        .keys
+        .identify(authorization, now)
+        .map_err(|why| ApiError(StatusCode::UNAUTHORIZED, why.0))?;
+    let Some(c) = caller else {
+        return Ok(Json(json!({
+            "caller": null,
+            "note": "no Authorization header was sent, so the caller is unidentified. Send \"Authorization: Bearer <token>\", where the token is what `git lex identity token` prints",
+        })));
+    };
+    let machine_owner = matches!(d.keys.owner(), Ok(Some(o)) if o.matches(&c));
+    Ok(Json(json!({
+        "caller": {
+            "subject": c.subject,
+            "squad": c.squad,
+            "username": c.username,
+            "actor": c.actor,
+            "expires": c.expires,
+        },
+        "scope": c.scope,
+        "machine_owner": machine_owner,
+    })))
+}
+
+async fn sparql_answer(soul: super::registry::Soul, text: String) -> Result<Response, ApiError> {
     let (a, notes) = ask(soul, text).await?;
     let (ctype, out) = match a {
         Answer::Results(v) => ("application/sparql-results+json", v.to_string()),
@@ -1232,5 +1297,39 @@ mod tests {
             .unwrap();
         assert_eq!(h["identity"]["reads_need_a_token"], false);
         assert_eq!(h["identity"]["squaddies_with_a_key"], 0);
+    }
+
+    #[tokio::test]
+    async fn whoami_names_nobody_and_refuses_a_bad_token() {
+        let base = stand_up().await;
+        let c = reqwest::Client::new();
+        let w: Value = c
+            .get(format!("{base}/ravel/whoami"))
+            .send()
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
+        assert!(w["caller"].is_null());
+        assert!(w["note"].as_str().unwrap().contains("Authorization"));
+        let bad = c
+            .get(format!("{base}/ravel/whoami"))
+            .bearer_auth("abc.def.ghi");
+        assert_eq!(status(bad).await.0, 401);
+    }
+
+    #[tokio::test]
+    async fn sparql_by_get_reaches_the_same_handler() {
+        let base = stand_up().await;
+        let c = reqwest::Client::new();
+        // No such soul: the GET is routed and answers 404, not 405.
+        let r = c
+            .get(format!("{base}/ravel/7r1pl3f0rc3/nobody/sparql"))
+            .query(&[("query", "ASK {}")]);
+        assert_eq!(status(r).await.0, 404);
+        // No query text is a bad request.
+        let r = c.get(format!("{base}/ravel/7r1pl3f0rc3/nobody/sparql"));
+        assert_eq!(status(r).await.0, 400);
     }
 }

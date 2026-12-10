@@ -49,14 +49,20 @@ fn main() -> Result<()> {
         .collect::<Vec<_>>()
         .as_slice()
     {
-        [] => {
+        [] | ["run"] => {
             refuse_if_already_running();
             serve()
         }
-        ["restart"] | ["start"] => {
-            // Detached, not in this terminal: a restart that ties the daemon
-            // to the shell that typed it dies when that window closes
-            // (found running ravel's own docs check, 2026-10-04).
+        // Detached, not in this terminal: a daemon tied to the shell that
+        // typed the command dies when that window closes. Both return once
+        // /ravel/health answers.
+        ["start"] => {
+            // A raveld that is already answering is left alone.
+            let cfg = DaemonConfig::load()?;
+            client::ensure_running(&cfg)?;
+            status()
+        }
+        ["restart"] => {
             stop_all();
             let cfg = DaemonConfig::load()?;
             client::ensure_running(&cfg)?;
@@ -67,6 +73,12 @@ fn main() -> Result<()> {
             Ok(())
         }
         ["status"] => status(),
+        ["status", "--json"] => {
+            let cfg = DaemonConfig::load()?;
+            let h = Client::new(&cfg).health()?;
+            println!("{}", serde_json::to_string_pretty(&h)?);
+            Ok(())
+        }
         ["reword-api", path, rest @ ..] => reword_api(path, rest),
         ["renote-api", path, rest @ ..] => renote_api(path, rest),
         ["--version"] | ["-V"] => {
@@ -75,7 +87,7 @@ fn main() -> Result<()> {
         }
         _ => {
             eprintln!(
-                "raveld {}\n\nusage: raveld | raveld restart | raveld stop | raveld status\n  (no flags; configure in {})",
+                "raveld {}\n\nusage: raveld run | start | stop | restart | status [--json]\n  run stays in this terminal; start and restart detach and return once raveld answers.\n  The same verbs are `ravel daemon <verb>`. Configure in {}",
                 env!("CARGO_PKG_VERSION"),
                 daemon::config::config_path().display()
             );
