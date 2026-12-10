@@ -400,14 +400,19 @@ pub fn measure_conversation(
         summarize_by_author, Speaker,
     };
     let dir = repo.join(crate::sync::STORE_SUBDIR);
-    let _alone = crate::graph::writing(&dir);
-    let store = crate::graph::open(&dir)?;
     let names = Names::for_soul(repo)?;
-    let id = match conversation {
-        "latest" => newest_conversation(&store, &names)?,
-        other => other.trim_start_matches(&names.graph_prefix()).to_string(),
+    // The turns are read as a reader; the measuring, which can wait minutes
+    // on a model, holds nothing; only the writing holds the store alone.
+    let (store, id, stored) = {
+        let _reading = crate::graph::reading(&dir);
+        let store = crate::graph::open(&dir)?;
+        let id = match conversation {
+            "latest" => newest_conversation(&store, &names)?,
+            other => other.trim_start_matches(&names.graph_prefix()).to_string(),
+        };
+        let stored = conversation_turns(&store, &names, &id)?;
+        (store, id, stored)
     };
-    let stored = conversation_turns(&store, &names, &id)?;
     let turns = filter_and_classify(&stored, None);
     if turns.is_empty() {
         anyhow::bail!("no conversation {id:?} with authored turns in this soul's store");
@@ -419,7 +424,10 @@ pub fn measure_conversation(
         MentionFinder::Gliner(url) => crate::topology::extract_with_model(url, &turns)?,
     };
     let trajectory = run_trajectory(&turns, &found, true);
-    let statements = store_topology(&store, &names, &id, &turns, &trajectory, finder.name())?;
+    let statements = {
+        let _alone = crate::graph::writing(&dir);
+        store_topology(&store, &names, &id, &turns, &trajectory, finder.name())?
+    };
     let by_author: serde_json::Map<String, serde_json::Value> = summarize_by_author(&trajectory)
         .into_iter()
         .map(|(author, s)| {

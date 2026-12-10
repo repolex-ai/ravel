@@ -108,8 +108,12 @@ pub struct Daemon {
     pub started: Instant,
     pub passes: AtomicU64,
     state: Mutex<HashMap<String, SoulState>>,
-    /// One pass at a time across all souls.
-    gate: tokio::sync::Mutex<()>,
+    /// One backup pass at a time: a pass copies files between souls'
+    /// folders. Taken before a soul's own lock, never after.
+    pub(crate) one_pass: tokio::sync::Mutex<()>,
+    /// One piece of work at a time per soul: a pass, an import, a topology
+    /// measure or a memory step. Work on one soul never waits on another's.
+    soul_locks: Mutex<HashMap<String, Arc<tokio::sync::Mutex<()>>>>,
     pub shutdown: Notify,
     /// Set once raveld is asked to stop: a memory pass makes no new call.
     pub stopping: std::sync::atomic::AtomicBool,
@@ -194,7 +198,8 @@ impl Daemon {
             started: Instant::now(),
             passes: AtomicU64::new(0),
             state: Mutex::new(state),
-            gate: tokio::sync::Mutex::new(()),
+            one_pass: tokio::sync::Mutex::new(()),
+            soul_locks: Mutex::new(HashMap::new()),
             shutdown: Notify::new(),
             stopping: std::sync::atomic::AtomicBool::new(false),
             memory: Mutex::new(memory::MemoryState::default()),
@@ -264,6 +269,16 @@ impl Daemon {
         ))
     }
 
+    /// The lock for one soul's work, made on first use.
+    pub(crate) fn soul_lock(&self, id: &str) -> Arc<tokio::sync::Mutex<()>> {
+        self.soul_locks
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .entry(id.to_string())
+            .or_default()
+            .clone()
+    }
+
     /// Permissive or enforced, as the shared config says now.
     pub fn auth_mode(&self) -> tessera::AuthMode {
         if let Some(mode) = self.auth_fixed {
@@ -286,8 +301,8 @@ impl Daemon {
     }
 
     /// Copy a claude.ai export into one soul, then run a pass so it is in the
-    /// graph when this returns. Under the same gate as a pass: the copy and the
-    /// ingest never race a daemon pass over the same soul.
+    /// graph when this returns. Under the same locks as a pass: the copy and
+    /// the ingest never race a daemon pass over the same soul.
     pub async fn import(
         self: &Arc<Self>,
         id: &str,
@@ -295,7 +310,9 @@ impl Daemon {
     ) -> Result<(sync::ImportOutcome, SyncSummary)> {
         let soul = self.soul(id)?.clone();
         let outcome = {
-            let _g = self.gate.lock().await;
+            let _p = self.one_pass.lock().await;
+            let lock = self.soul_lock(&soul.id);
+            let _g = lock.lock().await;
             let path = soul.path.clone();
             let mut d = doing::counted("import", format!("import into {}", path.display()));
             let r = tokio::task::spawn_blocking(move || sync::import_claude_ai(&path, &src))
@@ -311,7 +328,8 @@ impl Daemon {
     }
 
     /// Measure one conversation's graph topology and store the findings.
-    /// Serialized with the passes: it writes the soul's store.
+    /// Under the soul's lock: it writes the soul's store, and other souls'
+    /// backups carry on while it measures.
     pub async fn topology(
         self: &Arc<Self>,
         id: &str,
@@ -319,7 +337,8 @@ impl Daemon {
         finder: crate::topology_store::MentionFinder,
     ) -> Result<serde_json::Value> {
         let soul = self.soul(id)?.clone();
-        let _g = self.gate.lock().await;
+        let lock = self.soul_lock(&soul.id);
+        let _g = lock.lock().await;
         let path = soul.path.clone();
         let mut d = doing::counted(
             "topology",
@@ -345,7 +364,9 @@ impl Daemon {
         sessions_src: Option<std::path::PathBuf>,
     ) -> Result<SyncSummary> {
         let soul = self.soul(id)?.clone();
-        let _g = self.gate.lock().await;
+        let _p = self.one_pass.lock().await;
+        let lock = self.soul_lock(&soul.id);
+        let _g = lock.lock().await;
         let path = soul.path.clone();
         let nb = sync::Neighbours {
             others: self
@@ -517,5 +538,37 @@ pub async fn run_sync_loop(d: Arc<Daemon>) {
             Err(_) => {}
         }
         tokio::time::sleep(interval).await;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::daemon::config::DaemonConfig;
+
+    fn daemon() -> Daemon {
+        let cfg = DaemonConfig {
+            path: std::env::temp_dir().join("ravel-locks-test.yml"),
+            present: false,
+            port: 0,
+            port_set: true,
+            interval_secs: 3600,
+            souls: vec![],
+            human: None,
+            memory: None,
+            warnings: vec![],
+        };
+        Daemon::open(cfg).unwrap()
+    }
+
+    #[tokio::test]
+    async fn one_souls_work_does_not_wait_on_anothers() {
+        let d = daemon();
+        let a = d.soul_lock("aaaaaa");
+        let _held = a.lock().await;
+        // Another soul's lock is free while this one is held.
+        assert!(d.soul_lock("bbbbbb").try_lock().is_ok());
+        // The same soul's lock is the one already held.
+        assert!(d.soul_lock("aaaaaa").try_lock().is_err());
     }
 }

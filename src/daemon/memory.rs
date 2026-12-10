@@ -4,8 +4,8 @@
 //! Every [`MEMORY_INTERVAL`], for each soul whose transcripts gained turns:
 //!
 //! 1. **Read.** The soul's conversations, as the memory reader sees them —
-//!    under the daemon's gate, since this is the one step that reads the
-//!    mirrors a sync pass writes.
+//!    between backup passes, since this step reads the mirrors a pass
+//!    writes, other souls' included, and under the soul's own lock.
 //! 2. **Wait for a whole stretch.** Turns younger than [`SETTLE`] are left
 //!    for later, so a conversation still going on is not noted mid-thought.
 //!    The rest is written once it fills a stretch, or once its oldest turn is
@@ -133,12 +133,13 @@ impl Daemon {
         }
     }
 
-    /// Project one soul's memory logs into its `memory-v1` graph, under the
-    /// gate.
+    /// Project one soul's memory logs into its memory graph, under the
+    /// soul's lock.
     pub async fn memory_one(self: &Arc<Self>, id: &str) -> Result<()> {
         let _d = super::doing::now(format!("memory writing for soul {id}"));
         let soul = self.soul(id)?.clone();
-        let _g = self.gate.lock().await;
+        let lock = self.soul_lock(&soul.id);
+        let _g = lock.lock().await;
         let path = soul.path.clone();
         tokio::task::spawn_blocking(move || crate::memory_log::project_into_store(&path))
             .await
@@ -182,7 +183,9 @@ impl Daemon {
         // they are never lost behind a pass that started before them.
         self.memory_dirty.lock().unwrap().remove(id);
         let convs = {
-            let _g = self.gate.lock().await;
+            let _p = self.one_pass.lock().await;
+            let lock = self.soul_lock(&soul.id);
+            let _g = lock.lock().await;
             let _d = super::doing::now(format!("memory writer reading soul {id}'s new turns"));
             let (path, sp, souls) = (soul.path.clone(), sp.clone(), self.senders());
             tokio::task::spawn_blocking(move || -> Result<_> {
