@@ -62,7 +62,7 @@ Commands default to the soul repository you are currently in. To query or inspec
 ```sh
 # 1. Any command starts the daemon if it is not running, then answers.
 ravel
-# raveld is RUNNING — pid 4242, up 0h 00m 10s, version 0.16.4, 2 passes, on http://127.0.0.1:7881
+# raveld is RUNNING — pid 4242, up 0h 00m 10s, version 0.20.3, 2 passes, on http://127.0.0.1:7881
 #   memory: written by claude-code (claude-haiku-5-5) on the subscription, every 10 min
 #   my-squad/ada  /home/me/souls/ada
 #       last pass 2026-01-15T09:30:05-08:00  mirrored 1 (unchanged 40), ingested 1 session(s) (40 skipped), 3 turns; agy 0 conversation(s)
@@ -96,15 +96,18 @@ ravel souls
 ravel sync
 
 # 7. The daemon itself
-raveld status
-raveld restart      # after editing the config; stops every raveld, starts one detached
-raveld stop
+ravel daemon status            # --json prints what /ravel/health answers
+ravel daemon restart           # after editing the config
+ravel daemon stop
+ravel daemon start             # leaves a running raveld alone
+ravel daemon run               # in this terminal, for debugging
 ```
 
-`raveld` with no arguments runs in the foreground, for debugging. Day to day
-nobody types it: `ravel` starts it detached, logging to
-`~/.config/ravel/raveld.log`. The log caps itself: past 100 MB, raveld
-keeps the newest 50 MB.
+The same verbs work as `raveld <verb>`. Day to day nobody types them: any
+`ravel` command starts raveld detached when none is running. Its log is
+`~/.config/ravel/raveld.log`, or `~/.local/state/subtexture/logs/raveld.log`
+with Subtexture set up, and caps itself: past 100 MB, raveld keeps the
+newest 50 MB.
 
 ## Importing Claude desktop history
 
@@ -252,10 +255,10 @@ own wording. Every merge records which wording wrote it. With `reword:` in
 the config, raveld rewrites merges left in an older wording, up to 40 per
 soul per pass and only after any new turns:
 
-```yaml
-memory:
-  writer: claude-code
-  reword: [ada, grace]   # usernames; or on, or off (the default)
+```toml
+[memory]
+writer = "claude-code"
+reword = ["ada", "grace"]   # soul folder names; or "on", or "off" (the default)
 ```
 
 A first pass catches up the whole past, so a new soul's memory is built the
@@ -420,7 +423,42 @@ and with what (`busy`, `doing`), how much work finished in the last two hours
 and how much of it failed (`last2h`: totals, 24 five-minute buckets, mean, 95th percentile and
 longest time, and the totals again by kind: `sync`, `memory`, `topology`,
 `import`, `request`), and how big the stores are on disk
-(`store_bytes`, measured every ten minutes).
+(`store_bytes`, measured every ten minutes). `ok` is false when any soul's
+last pass failed or left files unread (listed in `failing`), or when the
+config has problems (`config_problems`).
+
+## Who may ask
+
+raveld listens on `127.0.0.1` only. Every request passes one check, and how
+strict it is follows `auth_mode` in Subtexture's `config.toml`, read again
+every two seconds (a config that cannot be read counts as `enforced`):
+
+- `permissive`, the default: reads are open, and this machine's own tools
+  may sync and import without a token. A token that is sent must be good.
+- `enforced`: a soul's store is read and written only by that soul or the
+  machine's owner, with a token; a service acting under a grant also needs
+  `ravel:read` or `ravel:write`.
+
+`GET /ravel/health`, `GET /ravel/stores` and `GET /ravel/whoami` are always
+open. `whoami` says who raveld takes the caller to be. The `ravel` command
+sends the token `git lex identity token` prints, by itself. Every graph in a
+ravel store is private to its soul, so `/ravel/stores` lists `graphs: []`.
+
+| Route | What it does |
+|---|---|
+| `GET /ravel/health` | the daemon, from memory |
+| `GET /ravel/stores` | every soul served: `org`, `store`, `base`, `folder`, `as_of`, `graphs` |
+| `GET /ravel/whoami` | the caller, as raveld sees it |
+| `POST /ravel/sync` | a pass over every soul (machine owner) |
+| `POST /ravel/shutdown` | stop raveld (machine owner) |
+| `GET` or `POST /ravel/{org}/{store}/sparql` | SPARQL; GET takes `?query=` |
+| `POST /ravel/{org}/{store}/query` | a stored query by id |
+| `POST /ravel/{org}/{store}/sync` | a pass over one soul |
+| `POST /ravel/{org}/{store}/import` | bring in a claude.ai export |
+| `POST /ravel/{org}/{store}/topology` | measure a conversation |
+| `GET /ravel/{org}/{store}/topology/{conversation}/{view}` | its findings |
+| `GET /ravel/{org}/{store}/memory`, `memory/{node}`, `memory-progress`, `memory-check` | the biography, one line opened, the writer's progress, the end-to-end check |
+| `GET /ravel/{org}/{store}/health`, `stats` | one soul's check and counts |
 
 ## Development
 
