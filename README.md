@@ -430,5 +430,4 @@ cargo clippy --locked --all-targets -- -D warnings
 cargo fmt --check
 ```
 
-All three gate in CI; there are no advisory steps. The `python/` directory
-holds the earlier Python lab (weave) the Rust engine grew out of.
+All three gate in CI; there are no advisory steps.
