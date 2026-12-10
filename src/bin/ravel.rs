@@ -33,6 +33,11 @@ USAGE:
   ravel souls
       Every soul this machine's raveld serves, with its id and folder.
 
+  ravel daemon run | start | stop | restart | status [--json]
+      raveld itself. run stays in this terminal; start and restart detach
+      and return once it answers; start leaves a running raveld alone.
+      status --json prints what /ravel/health answers.
+
   ravel sync [<soul> [<sessions-dir>]]
       Back up and read in new conversations now. raveld does this every 30
       seconds on its own; run it when you cannot wait. <sessions-dir> reads
@@ -154,6 +159,21 @@ fn main() -> Result<()> {
         ["--help"] | ["-h"] | ["help"] => {
             print!("{}", help());
             return Ok(());
+        }
+        // The daemon's lifecycle, handed to raveld as it stands: `stop` must
+        // not start one first, so this comes before the client is made.
+        ["daemon", verb @ ("run" | "start" | "stop" | "restart" | "status"), rest @ ..]
+            if rest.is_empty() || (*verb == "status" && rest == ["--json"]) =>
+        {
+            let bin = ravel::client::raveld_binary();
+            let code = std::process::Command::new(&bin)
+                .arg(verb)
+                .args(rest)
+                .status()
+                .with_context(|| format!("run {}", bin.display()))?
+                .code()
+                .unwrap_or(1);
+            std::process::exit(code);
         }
         // `memory` became `biography` and `optmem` in 0.9.4-0.9.5 (goodlux,
         // 2026-11-12: the word was too general for one of many memories).
