@@ -1,14 +1,13 @@
 //! Readers: signal detectors over `Event`s → `Annotation`s.
 //!
 //! A reader is the unit of *meaning extraction*. It reads transcript events and
-//! emits annotations — each a (detector, anchor-span, signal) finding. This is
-//! the Rust port of the Python lab's reader-set, promoted under the gate:
-//! a reader earns its place here by being PROVEN GREEN in `/python` first, not
+//! emits annotations — each a (detector, anchor-span, signal) finding. A
+//! reader earns its place here by being proven against real transcripts, not
 //! by feeling ready.
 //!
-//! The first promoted reader is `emojikey` — pure regex, no model, no GPU. It
+//! The first reader is `emojikey` — pure regex, no model, no GPU. It
 //! HARVESTS inline `[ME|…]~[CONTENT|…]~[YOU|…]` keys already present in the text
-//! (pleeb's Day-26 idea: the conversation already carries them). It is the one
+//! (the conversation already carries them). It is the one
 //! reader that matches a precise SUBSTRING, so its annotation gets a true
 //! `oa:TextPositionSelector` span — exercising the span-anchor path end to end.
 
