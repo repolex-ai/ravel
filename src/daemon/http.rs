@@ -151,6 +151,8 @@ async fn health(State(d): State<Shared>) -> Json<Value> {
         "store_bytes": store_bytes,
         "store_bytes_by_store": bytes_by_store,
         "ok": failing.is_empty() && d.problems.is_empty(),
+        // The name every daemon in the stack uses for the mode in force.
+        "authMode": d.auth_mode().as_str(),
         "failing": failing,
         "version": env!("CARGO_PKG_VERSION"),
         "pid": std::process::id(),
@@ -1333,6 +1335,7 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(h["identity"]["auth_mode"], "enforced");
+        assert_eq!(h["authMode"], "enforced");
         assert_eq!(h["identity"]["reads_need_a_token"], true);
         assert_eq!(h["identity"]["squaddies_with_a_key"], 0);
     }
