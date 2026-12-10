@@ -126,11 +126,9 @@ pub struct Daemon {
     handoffs: Mutex<HashMap<std::path::PathBuf, std::collections::BTreeSet<std::path::PathBuf>>>,
 }
 
-/// Where git-lex keeps this machine's identity records.
+/// Where this machine's identity records are kept.
 pub fn identity_dir() -> std::path::PathBuf {
-    std::path::PathBuf::from(std::env::var_os("HOME").unwrap_or_default())
-        .join(".lex")
-        .join("identity")
+    config::paths().identity_dir()
 }
 
 pub fn log(msg: impl AsRef<str>) {

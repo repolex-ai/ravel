@@ -1162,6 +1162,7 @@ mod tests {
             path: dir.join("config.yml"),
             present: false,
             port: 0,
+            port_set: true,
             interval_secs: 3600,
             souls: vec![],
             human: None,

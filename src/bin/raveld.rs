@@ -25,7 +25,7 @@
 //!   --log dir       read and write a copy of the memory in `dir` instead of
 //!                   the soul's own: a sample, read before the real run
 //!
-//! No flags. Everything else is in `~/.config/ravel/config.yml` (port,
+//! No flags. Everything else is in the config file (port,
 //! interval, souls). A missing file means no souls, and status says so.
 //!
 //! `ravel` (the command line) starts raveld detached when none is running,

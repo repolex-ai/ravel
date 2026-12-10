@@ -37,10 +37,8 @@ pub fn machine_owner() -> Option<String> {
     if cfg!(test) {
         return None; // a test never depends on whose machine runs it
     }
-    let home = std::env::var_os("HOME")?;
-    let file = Path::new(&home)
-        .join(".lex")
-        .join("identity")
+    let file = crate::daemon::config::paths()
+        .identity_dir()
         .join("owner.json");
     owner_username(&std::fs::read_to_string(file).ok()?)
 }
