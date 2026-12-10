@@ -228,7 +228,7 @@ mod tests {
             event_id: "e2".into(),
             role: "user".into(),
             text: Some(
-                "--herdr v=1 from=th34 pane=w9:p1 session=80992ee3 soul=9bdf2afa2a49bfac1b6d6ff7f5f3ab34f04ed44b--\nhello"
+                "--herdr v=1 from=th34 pane=w9:p1 session=0a1b2c3d soul=1111aaaa2222bbbb3333cccc4444dddd5555eeee--\nhello"
                     .into(),
             ),
             ..e.clone()
@@ -247,7 +247,7 @@ mod tests {
         assert!(!nt.contains("claimedSender"));
         let nt = project_nt(&[e, said], "urn:test:", &who).unwrap();
         assert!(nt.contains("claimedSender> \"th34\""));
-        assert!(nt.contains("claimedSenderSoul> \"9bdf2afa2a49bfac1b6d6ff7f5f3ab34f04ed44b\""));
+        assert!(nt.contains("claimedSenderSoul> \"1111aaaa2222bbbb3333cccc4444dddd5555eeee\""));
         let mut terms: Vec<String> = nt
             .split_whitespace()
             .filter_map(|w| w.strip_prefix(&format!("<{RAVEL_NS}")))
