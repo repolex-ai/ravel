@@ -1126,13 +1126,13 @@ mod tests {
 
     #[test]
     fn a_peer_message_is_labelled_with_its_sender() {
-        let t = "<channel source=\"plugin:subtext:subtext\" from_id=\"6l8p\" from_summary=\"Day 26 > stuff\" from_cwd=\"/Users/rob/repos/7R1PL3F0RC3/spaceGOAT\" sent_at=\"x\">\nRead the calibration section.\n</channel>";
+        let t = "<channel source=\"plugin:subtext:subtext\" from_id=\"6l8p\" from_summary=\"planning > stuff\" from_cwd=\"/Users/dev/repos/SQUAD/spaceGOAT\" sent_at=\"x\">\nLook at the second table.\n</channel>";
         let r = relabel_channels(t);
         assert!(
             r.starts_with("[message from another agent, spaceGOAT:]"),
             "{r}"
         );
-        assert!(r.contains("Read the calibration section."));
+        assert!(r.contains("Look at the second table."));
         assert!(!r.contains("<channel") && !r.contains("</channel>"));
         assert_eq!(relabel_channels("plain text"), "plain text");
     }
@@ -1153,7 +1153,7 @@ mod tests {
         let w = squad();
         // to w3bl0rd, from w4r3z
         assert_eq!(
-            w.typed_sender("w3bl0rd — w4r3z. The tab names are wrong."),
+            w.typed_sender("w3bl0rd — w4r3z. The colours are off."),
             Some("W4R3Z".into())
         );
         // from spacegoat, to w3bl0rd
@@ -1162,11 +1162,11 @@ mod tests {
             Some("spaceGOAT".into())
         );
         assert_eq!(
-            w.typed_sender("Hi W3BL0RD, kira here. Parse status:"),
+            w.typed_sender("Hi W3BL0RD, kira here. Quick question:"),
             Some("kira".into())
         );
         assert_eq!(
-            w.typed_sender("Hi spaceGOAT, Selkie here (lUX). Sam asked"),
+            w.typed_sender("Hi spaceGOAT, Wren here (lUX). Sam asked"),
             Some("lUX".into())
         );
         // the human, and names that are not peers, stay the human's

@@ -321,10 +321,9 @@ pub const TONE: &str = "Tell it as the story of the work and the people in it: w
 /// for the extra lines, decided it had no memory tool and reported "NOT DONE"
 /// 12 times over (spaceGOAT, 2026-10-16, both wordings of the story test).
 ///
-/// Its second sentence answers the other way a session refused: lUX's writer
-/// answered 299 merges with "Not compressing this one. #13028-13029 and
-/// #13030-13031 are already saved…, so a combined line would duplicate them",
-/// not seeing that covering lines already merged below is what a merge is.
+/// Its second sentence answers the other way a writer refuses: saying the two
+/// halves are already saved and a combined line would duplicate them, not
+/// seeing that covering lines already merged below is what a merge is.
 pub const HAND_BACK: &str =
     "Answer with the line alone, as `text`: no label, no byte count, nothing before or after it. Answering is how it is saved. A merge always covers lines that are already merged below it; that is how the memory is built, so always write the line.";
 
