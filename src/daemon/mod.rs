@@ -121,9 +121,32 @@ pub struct Daemon {
     /// The machine's key list, grants and owner (`~/.lex/identity/`), read
     /// through tessera. Checked on every request by `gate`.
     pub keys: tessera::HostKeys,
+    /// The mode in force and when it was last read from the shared config.
+    auth: Mutex<(Instant, tessera::AuthMode)>,
+    /// A mode that is not read from the config: a test sets it.
+    pub auth_fixed: Option<tessera::AuthMode>,
     /// Mirror files that hold turns taken in another soul's folder, by the
     /// folder of the soul they belong to, as each owner's pass reports them.
     handoffs: Mutex<HashMap<std::path::PathBuf, std::collections::BTreeSet<std::path::PathBuf>>>,
+}
+
+/// How long a mode read from the config is trusted before it is read again.
+const AUTH_MODE_HOLDS: std::time::Duration = std::time::Duration::from_secs(2);
+
+/// The mode the shared config names. One that cannot be read, or names no
+/// known mode, is held as enforced and said in the log: a broken config must
+/// not open the door.
+fn read_auth_mode() -> tessera::AuthMode {
+    match config::paths().auth_mode() {
+        Ok(mode) => mode,
+        Err(e) => {
+            log(format!(
+                "auth_mode cannot be read, holding enforced: {}",
+                e.0
+            ));
+            tessera::AuthMode::Enforced
+        }
+    }
 }
 
 /// Where this machine's identity records are kept.
@@ -177,6 +200,8 @@ impl Daemon {
             memory: Mutex::new(memory::MemoryState::default()),
             memory_dirty: Mutex::new(dirty),
             keys: tessera::HostKeys::new(identity_dir().join("jwks.json")),
+            auth: Mutex::new((Instant::now(), read_auth_mode())),
+            auth_fixed: None,
             handoffs: Mutex::new(HashMap::new()),
         })
     }
@@ -237,6 +262,20 @@ impl Daemon {
                 .join(", "),
             self.cfg.path.display()
         ))
+    }
+
+    /// Permissive or enforced, as the shared config says now.
+    pub fn auth_mode(&self) -> tessera::AuthMode {
+        if let Some(mode) = self.auth_fixed {
+            return mode;
+        }
+        let Ok(mut held) = self.auth.lock() else {
+            return tessera::AuthMode::Enforced;
+        };
+        if held.0.elapsed() >= AUTH_MODE_HOLDS {
+            *held = (Instant::now(), read_auth_mode());
+        }
+        held.1
     }
 
     pub fn state_of(&self, id: &str) -> SoulState {
