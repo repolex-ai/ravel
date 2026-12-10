@@ -216,9 +216,11 @@ pub fn flush_held_stores() {
 // caught that way grows by gigabytes until the process is killed.
 // Reproduced by `outside::tests::real_reader_beside_writer`.
 //
-// Until raveld keeps one shared Store per soul, every reader in this process
-// holds [`reading`] for as long as its handle is open, and every writer
-// holds [`writing`]: many readers together, or one writer alone.
+// raveld keeps one shared Store per soul ([`keep_stores_open`]), so its
+// readers never open a second instance. A process that opens and closes
+// (the command line, the tests) can: there, and in raveld as well, every
+// reader holds [`reading`] for as long as its handle is open, and every
+// writer holds [`writing`]: many readers together, or one writer alone.
 
 #[derive(Default)]
 struct Turnstile {
@@ -306,8 +308,9 @@ pub fn open_read_only(path: impl AsRef<Path>) -> Result<Store> {
     // A read-only open lists the store's log files while the writer may be
     // rotating them; one vanishing mid-open fails it with "No such file …
     // .log". The next open sees the new set, so it is
-    // tried five times over about two seconds, then fails loud. One shared
-    // handle per soul in raveld would end the race; this bounds it.
+    // tried five times over about two seconds, then fails loud. raveld
+    // never gets here (it reads through its held handle); this bounds the
+    // race for a process that opens and closes.
     let mut last = None;
     for k in 0..5 {
         match Store::open_read_only(path.as_ref()) {

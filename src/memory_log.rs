@@ -424,7 +424,7 @@ pub fn zoom(memories: &[Memory], summaries: &HashMap<String, Summary>, b: Block)
         .collect()
 }
 
-/// N-Triples for the whole memory, for the soul's `memory-v1` graph.
+/// N-Triples for the whole memory, for the soul's `optmem` graph.
 ///
 /// One node per note and per built block, all `ravel:Memory`. Every edge is
 /// `ravel:relatedToId` (equivalent to `subtexture:relatedToId`, per
