@@ -127,6 +127,15 @@ fn usage() -> ! {
 /// What optmem's index starts with, wherever it is shown.
 const OPTMEM_IS: &str = "optmem: ravel's adaptation of OptMem, the memory architecture by Victor Taelin (https://github.com/VictorTaelin/OptMem)";
 
+/// True when a word starting with `-` is not a flag its command takes.
+/// `--gliner` is taken only as the last word of `topology`.
+fn has_unknown_flag(args: &[&str]) -> bool {
+    let allowed_last = matches!(args, ["topology", .., "--gliner"]);
+    args.iter()
+        .enumerate()
+        .any(|(i, x)| x.starts_with('-') && !(allowed_last && i == args.len() - 1))
+}
+
 fn main() -> Result<()> {
     let mut args: Vec<String> = std::env::args().skip(1).collect();
     // `--json` is the one flag, and only `query` and `sparql` take it
@@ -152,9 +161,8 @@ fn main() -> Result<()> {
             eprintln!("ravel memory is gone: the whole story is `ravel biography`, and its tools are `ravel optmem` (open, recall, check, wake). `ravel --help` explains each.");
             std::process::exit(2);
         }
-        // ravel has no flags; `ravel optmem --help` must not be read as a
-        // soul id (w3bl0rd, 2026-10-05).
-        args if args.iter().any(|x| x.starts_with('-')) => usage(),
+        // A stray flag must not be read as a soul id.
+        args if has_unknown_flag(args) => usage(),
         _ => {}
     }
     match a.as_slice() {
@@ -1203,5 +1211,19 @@ mod tests {
         }
         assert!(!h.contains("): \n"), "a property without a description");
         assert!(h.contains("GRAPH ?g"));
+    }
+    #[test]
+    fn topology_takes_gliner_and_nothing_else_takes_a_flag() {
+        assert!(!super::has_unknown_flag(&[
+            "topology", "latest", "--gliner"
+        ]));
+        assert!(!super::has_unknown_flag(&[
+            "topology", "mysoul", "latest", "--gliner"
+        ]));
+        assert!(super::has_unknown_flag(&["topology", "--gliner", "latest"]));
+        assert!(super::has_unknown_flag(&["topology", "latest", "--other"]));
+        assert!(super::has_unknown_flag(&["optmem", "--help"]));
+        assert!(super::has_unknown_flag(&["status", "--gliner"]));
+        assert!(!super::has_unknown_flag(&["status", "mysoul"]));
     }
 }
