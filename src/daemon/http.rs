@@ -132,13 +132,21 @@ async fn health(State(d): State<Shared>) -> Json<Value> {
         .filter(|what| !what.starts_with("GET /ravel/health "))
         .collect();
     let (bytes_by_store, store_bytes) = d.store_sizes();
+    // Souls whose last pass ended in an error or left files unread.
+    let failing: Vec<&str> = d
+        .souls
+        .iter()
+        .filter(|s| d.state_of(&s.id).last_error.is_some())
+        .map(|s| s.id.as_str())
+        .collect();
     Json(json!({
         "busy": !doing.is_empty(),
         "doing": doing,
         "last2h": super::doing::last_two_hours(),
         "store_bytes": store_bytes,
         "store_bytes_by_store": bytes_by_store,
-        "ok": true,
+        "ok": failing.is_empty() && d.problems.is_empty(),
+        "failing": failing,
         "version": env!("CARGO_PKG_VERSION"),
         "pid": std::process::id(),
         "uptime_secs": d.uptime().as_secs(),
@@ -832,7 +840,8 @@ impl Drop for Seat {
 /// At this much memory raveld writes what it is doing to the log, at most
 /// twice a minute. Nothing is stopped: this is how a rise gets a name.
 const MEMORY_IS_NOTED: u64 = 3 << 30;
-/// raveld stops every running query when it holds this much memory.
+/// At this much memory raveld logs every running query by name. A running
+/// query cannot be stopped; the log is how the one that grew is found.
 const MEMORY_STOPS_QUERIES: u64 = 4 << 30;
 /// raveld ends itself when it holds this much: a daemon that is down is
 /// found in a minute, one that fills swap freezes the whole machine, and

@@ -610,7 +610,14 @@ pub fn conversations_unread(
             };
             // A session resumed from another soul's folder holds that soul's
             // turns too; this soul's memory reads only its own.
-            if let Some(theirs) = crate::sync::turns_of_other_souls(repo, &id) {
+            let theirs = match crate::sync::turns_of_other_souls(repo, &id) {
+                Ok(t) => t,
+                Err(e) => {
+                    eprintln!("[raveld] memory skips {id} this pass: {e:#}");
+                    continue;
+                }
+            };
+            if let Some(theirs) = theirs {
                 let (e, s): (Vec<_>, Vec<_>) = events
                     .into_iter()
                     .zip(starts)

@@ -1428,7 +1428,7 @@ pub fn verify(repo: &Path, log: &MemoryLog) -> Result<Verified> {
         .first()
         .and_then(|r| r.get("n"))
         .and_then(|n| n.parse().ok())
-        .unwrap_or(0);
+        .context("the count of notes citing a missing note could not be read")?;
     if n > 0 {
         v.failures
             .push(format!("{n} block edges point at no Memory node"));
