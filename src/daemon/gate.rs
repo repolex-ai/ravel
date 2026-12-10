@@ -52,7 +52,10 @@ pub enum Needs<'a> {
 pub fn needs<'a>(method: &Method, path: &'a str) -> Needs<'a> {
     let parts: Vec<&str> = path.trim_matches('/').split('/').collect();
     match (method, parts.as_slice()) {
-        (&Method::GET, ["ravel", "health"]) | (&Method::GET, ["ravel", "stores"]) => Needs::Nothing,
+        // whoami names its caller itself, token or none.
+        (&Method::GET, ["ravel", "health"])
+        | (&Method::GET, ["ravel", "stores"])
+        | (&Method::GET, ["ravel", "whoami"]) => Needs::Nothing,
         (&Method::POST, ["ravel", "sync"]) | (&Method::POST, ["ravel", "shutdown"]) => {
             Needs::MachineOwner
         }
