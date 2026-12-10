@@ -170,6 +170,7 @@ fn serve() -> Result<()> {
         cfg.souls.len(),
         cfg.interval_secs
     ));
+    ravel::graph::keep_stores_open();
     let d = Arc::new(Daemon::open(cfg)?);
     for p in &d.problems {
         daemon::log(format!("config problem: {p}"));
@@ -190,6 +191,7 @@ fn serve() -> Result<()> {
     // A memory pass in flight makes no new call once stopping is set; one
     // already waiting on the writer is not waited for.
     rt.shutdown_timeout(std::time::Duration::from_secs(5));
+    ravel::graph::flush_held_stores();
     served
 }
 
