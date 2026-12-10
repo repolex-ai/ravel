@@ -231,7 +231,7 @@ writer = "claude-code"        # the harness whose command line writes the memory
 model = "claude-haiku-5-5"    # optional; this is the default
 ```
 
-Without `memory:`, raveld calls no model and only shows the memory that is
+Without `[memory]`, raveld calls no model and only shows the memory that is
 there.
 
 Every ten minutes, for each soul whose transcripts gained turns, raveld:
@@ -251,7 +251,7 @@ work into a list of rules that named no project. ravel adds one paragraph,
 `STORY` in `src/memory_log.rs`, asking for what happened: the work, the
 projects the notes name, who did each thing, and what was left unrun or
 unverified. It was chosen over three rounds of blind audits against OptMem's
-own wording. Every merge records which wording wrote it. With `reword:` in
+own wording. Every merge records which wording wrote it. With `reword` in
 the config, raveld rewrites merges left in an older wording, up to 40 per
 soul per pass and only after any new turns:
 
@@ -336,12 +336,16 @@ failure:
 with Subtexture set up, instead:
 ~/.config/subtexture/ravel/config.toml    daemon config (souls come from ../stores.toml)
 ~/.local/state/subtexture/logs/raveld.log log output
+
+raveld keeps no pid file: it is found by its process name, and
+`ravel daemon status` says which pid it has.
 ```
 
 A soul is named by its squad and its username, `squad/username`, read from
 the repository's `.lex/repo.yml`. The same name starts every address in its
 graph (`https://repolex.ai/<squad>/<username>/ravel/…`) and every raveld
-route for it (`/ravel/<squad>/<username>/…`). On the command line the
+route for it (`/ravel/<squad>/<username>/…`, written `/ravel/{org}/{store}/…`
+in the route table below: the org is the squad, the store the username). On the command line the
 username alone is enough when only one soul has it.
 
 ## How a pass works
@@ -359,8 +363,8 @@ soul in the config:
    there is one: it finds emojikeys, short runs of emoji some agents write to
    mark their state at a point in a conversation.
 
-Memory is a separate, slower step, on only when the config has a `memory:`
-block. Every ten minutes raveld hands each soul's unread turns to the writer
+Memory is a separate, slower step, on only when the config has a `[memory]`
+table. Every ten minutes raveld hands each soul's unread turns to the writer
 (see "Keeping it up to date" above). A pass never waits for it.
 
 One conversation that cannot be parsed is reported and skipped; the rest of
@@ -431,7 +435,9 @@ config has problems (`config_problems`).
 
 raveld listens on `127.0.0.1` only. Every request passes one check, and how
 strict it is follows `auth_mode` in Subtexture's `config.toml`, read again
-every two seconds (a config that cannot be read counts as `enforced`):
+every two seconds. ravel on its own, with no Subtexture config, is
+`permissive`; a Subtexture config that exists and cannot be read, or names
+no known mode, counts as `enforced`:
 
 - `permissive`, the default: reads are open, and this machine's own tools
   may sync and import without a token. A token that is sent must be good.
@@ -447,7 +453,7 @@ ravel store is private to its soul, so `/ravel/stores` lists `graphs: []`.
 | Route | What it does |
 |---|---|
 | `GET /ravel/health` | the daemon, from memory |
-| `GET /ravel/stores` | every soul served: `org`, `store`, `base`, `folder`, `as_of`, `graphs` |
+| `GET /ravel/stores` | every soul served: `org`, `store`, `base`, `folder`, `as_of`, `graphs` (enforced: `folder` only to its soul or the owner) |
 | `GET /ravel/whoami` | the caller, as raveld sees it |
 | `POST /ravel/sync` | a pass over every soul (machine owner) |
 | `POST /ravel/shutdown` | stop raveld (machine owner) |
