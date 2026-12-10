@@ -1,11 +1,11 @@
 //! Ravel — transcript-graph engine (Rust core).
 //!
-//! Day-39 spike scope: prove the loop end-to-end on real data —
+//! Scope: the loop end-to-end on real data —
 //!   transcript JSONL → project to RDF 1.2 → load into oxigraph →
 //!   one SPARQL CONSTRUCT detector derives an annotation as a triple term →
 //!   round-trip it back out.
 //!
-//! Engine/adapter line (locked w/ w4r3z): the ENGINE knows `Event`/`Turn` and a
+//! Engine/adapter line (per w4r3z): the ENGINE knows `Event`/`Turn` and a
 //! generic `partition` string. It does NOT know what a "soul" is. The
 //! claude-code ADAPTER (`adapter` mod) parses the dialect and supplies the
 //! partition (`names::Names::turn_partition`, a resolvable https prefix carrying no
@@ -38,7 +38,7 @@ pub mod writer;
 /// A generic transcript event — the engine's unit. Dialect-agnostic.
 #[derive(Debug, Clone)]
 pub struct Event {
-    /// Stable id (the idempotency key — w4r3z: key on this, not file mtime).
+    /// Stable id (the idempotency key — keyed on this, not file mtime, per w4r3z).
     pub event_id: String,
     /// Parent event id (the reply-to spine). None at a root / compaction break.
     pub parent_id: Option<String>,
@@ -56,15 +56,13 @@ pub struct Event {
     /// Model reasoning scratchpad, kept OUT of `text` so chat prose stays clean.
     ///
     /// Cross-dialect, measured not assumed: Claude Code files it as a
-    /// `thinking` content block (750 of them across spaceGOAT's own 18
-    /// mirrored sessions, 2026-08-26) and Gemini/Antigravity as a `thinking`
-    /// sibling of `content` on `PLANNER_RESPONSE` (55 in one live
-    /// conversation). Both adapters extract it.
+    /// `thinking` content block and Gemini/Antigravity as a `thinking`
+    /// sibling of `content` on `PLANNER_RESPONSE`. Both adapters extract it.
     ///
     /// DEFERRED — nothing projects this yet. Whether it becomes a
     /// `ravel:thinking` property on Turn or a third `textOrigin` value is a
-    /// modeling ruling that serves both dialects, standing before tr1p
-    /// (see the extractor spec §2, 2026-08-26). It is carried here so the
+    /// modeling ruling that serves both dialects, still open
+    /// (see the extractor spec §2). It is carried here so the
     /// adapters are already lossless and the ruling costs one line in
     /// `project.rs` when it lands — absence as roadmap, not as ignorance.
     pub thinking: Option<String>,
@@ -85,8 +83,8 @@ pub struct Event {
     pub wrote: Wrote,
     /// The tool calls this event made: what the speaker DID, as distinct from
     /// what it said. Kept so a memory reader can see a check the soul ran,
-    /// not only its words about it (#27: Selkie's reruns were invisible, so
-    /// the writer recorded them as never run). Not projected to the graph.
+    /// not only its words about it (without them a soul's reruns are
+    /// invisible, and the writer records them as never run). Not projected to the graph.
     pub actions: Vec<Action>,
     /// The results this event carries back for earlier tool calls, by call id.
     pub outcomes: Vec<Outcome>,
@@ -188,9 +186,9 @@ pub fn action_kind(tool: &str) -> ActionKind {
 }
 
 /// How much of a shell command a reader is shown. At 100 a check's own
-/// arguments were cut off (the word list a soul grepped for, the files it ran
-/// over), and the memory writer could not tell the soul's check from a claim
-/// that one was run (#27, lUX's 2026-11-13 note).
+/// arguments are cut off (the word list a soul grepped for, the files it ran
+/// over), and the memory writer cannot tell the soul's check from a claim
+/// that one was run.
 pub const COMMAND_CHARS: usize = 400;
 
 /// The argument that says what a tool call did, from its JSON input: the

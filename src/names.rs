@@ -1,8 +1,8 @@
 //! Every address ravel stores, in one place.
 //!
 //! An address starts with the store's root, `https://repolex.ai/{squad}/{user}/`,
-//! the same root git-lex gives that soul (address ruling by goodlux,
-//! 2026-11-19; named-graph spec section 12.1). ravel's own things sit under
+//! the same root git-lex gives that soul (per goodlux; named-graph spec
+//! section 12.1). ravel's own things sit under
 //! `ravel/` below it:
 //!
 //!   `https://repolex.ai/7r1pl3f0rc3/spacegoat/ravel/Turn/<event id>`
@@ -23,7 +23,7 @@ use std::path::Path;
 /// Also the root of a repo that has no squad and no username.
 pub const BARE_ROOT: &str = "https://repolex.ai/";
 
-/// The memory graph's id. `memory-v1` until 0.10.0.
+/// The memory graph's id.
 pub const MEMORY_GRAPH: &str = "optmem";
 /// The id of the graph that lists the newest turns ([`crate::graph::keep_recent`]).
 pub const RECENT_GRAPH: &str = "recent";

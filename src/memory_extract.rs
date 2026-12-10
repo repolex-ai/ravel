@@ -58,14 +58,13 @@ pub(crate) fn authored(e: &crate::Event) -> String {
 
 /// Claude Code's compaction summary arrives as a user turn that opens with
 /// this sentence. It is a model's summary of earlier turns that are already
-/// read on their own: a copy of a copy, never a source (4m41th34's check,
-/// 2026-10-05).
+/// read on their own: a copy of a copy, never a source.
 const COMPACTION_OPENING: &str = "This session is being continued from a previous conversation";
 
 /// Harness records that arrive as user turns but are no one's words: slash
 /// commands and their output, background-task and system notices, skill
 /// bodies, fork and workflow prompts, interruption markers. Matched on how
-/// the turn starts (counted over W4R3Z, spaceGOAT and lUX, 2026-10-13).
+/// the turn starts.
 const HARNESS_OPENINGS: &[&str] = &[
     "<task-notification",
     "<command-name",
@@ -190,8 +189,8 @@ fn to_turns(events: &[crate::Event], source: &str) -> Vec<ProseTurn> {
             // One vocabulary for both harnesses. Antigravity says
             // USER_EXPLICIT / MODEL / SYSTEM; its SYSTEM records are task
             // results, scheduled-task firings and compaction checkpoints,
-            // never anyone's words (4RX, 2026-10-13: read as the soul's own
-            // turns, they made its Gemini session look like a stranger).
+            // never anyone's words (read as the soul's own turns, they make
+            // its Gemini session look like a stranger's).
             let role = match (source, e.role.as_str()) {
                 ("agy", "USER_EXPLICIT") => "user",
                 ("agy", "MODEL") => "assistant",
@@ -241,8 +240,7 @@ fn to_turns(events: &[crate::Event], source: &str) -> Vec<ProseTurn> {
 /// before them, or, when the human spoke last, the soul's next turn of words
 /// (its reply, after the work). With neither, they are dropped. So every turn
 /// keeps an id the memory has already seen: reading commands must never make
-/// a soul's past look unread and get relived (#27: a first build made 4,142 of
-/// lUX's old turns new).
+/// a soul's past look unread and get relived.
 fn fold_actions(turns: Vec<ProseTurn>) -> Vec<ProseTurn> {
     let mut out: Vec<ProseTurn> = Vec::new();
     let mut waiting: Vec<String> = Vec::new();
@@ -391,10 +389,9 @@ struct Place {
 }
 
 /// How far into each transcript the memory writer has read everything, kept
-/// beside its log as `read-upto.tsv`. Without it a pass parsed every
-/// transcript a soul has (12.5 GB for one soul) to find the few turns added
-/// since the pass before (2026-11-21: 3.5 GB held for a minute or two, every
-/// ten minutes).
+/// beside its log as `read-upto.tsv`. Without it a pass would parse every
+/// transcript a soul has (many gigabytes for a busy soul) to find the few
+/// turns added since the pass before, holding gigabytes of memory every pass.
 ///
 /// A place is only ever a saving: with the file missing, older than the log
 /// it sits beside, or from another build, every transcript is read whole.
@@ -843,7 +840,7 @@ impl Speakers {
     /// messages that arrived through a channel wrapper, pastes the human
     /// relayed, and peer messages typed straight into the session (herdr
     /// delivers `agent prompt` as bare input, so only the sender's sign-on
-    /// line says who it is — w3bl0rd, 2026-10-05).
+    /// line says who it is).
     pub(crate) fn relabel_human(&self, text: &str) -> String {
         let t = relabel_channels(text);
         let t = relabel_pastes(&t);
@@ -904,7 +901,7 @@ impl Speakers {
 
 /// The human's habit of quoting earlier words and answering on the same line
 /// (`"…" <- my comment`) made the extractor credit the quoted words, usually
-/// the agent's, to the human (w4r3z's check, 2026-10-05). Mark those lines.
+/// the agent's, to the human. Mark those lines.
 fn mark_quote_backs(text: &str) -> String {
     text.lines()
         .map(|l| {
@@ -957,8 +954,8 @@ fn first_cwd(jsonl: &str) -> Option<String> {
 
 /// Peer messages reach a session as user-role turns wrapped in
 /// `<channel source=… from_cwd=… …>`. Read raw, they look like the human
-/// speaking, and the model credits the reader with what a peer said
-/// (w3bl0rd's accuracy check, 2026-10-05). Name the sender instead.
+/// speaking, and the model credits the reader with what a peer said.
+/// Name the sender instead.
 pub(crate) fn relabel_channels(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
     let mut rest = text;

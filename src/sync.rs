@@ -40,16 +40,16 @@ pub const TRANSCRIPTS_SUBDIR: &str = ".ravel/_ignore/transcripts/claude-code";
 pub const AGY_TRANSCRIPTS_SUBDIR: &str = ".ravel/_ignore/transcripts/agy";
 
 /// Claude desktop / claude.ai exports, one directory per export, kept byte for
-/// byte under the export's own name (`data-2026-04-06-10-54-07-batch-0000`).
+/// byte under the export's own name (`data-YYYY-MM-DD-hh-mm-ss-batch-0000`).
 /// Every export ever imported stays here; a later one never replaces an
-/// earlier one (goodlux, 2026-10-04: the dump is kept in `.ravel`, and a new
+/// earlier one (per goodlux: the dump is kept in `.ravel`, and a new
 /// dump months later must import without trouble).
 pub const CLAUDE_AI_SUBDIR: &str = ".ravel/_ignore/transcripts/claude-ai";
 
 /// The graph store, relative to the soul repo root.
 pub const STORE_SUBDIR: &str = ".ravel/_ignore/oxigraph";
 
-/// Pre-pocket (≤2026-08-05) locations of the two machine-local trees. This is
+/// Pre-pocket locations of the two machine-local trees. This is
 /// also git-lex's per-engine legacy list: its managed-gitignore emitter keeps
 /// the whole-dir `.ravel/` entry until neither of these exists, then narrows
 /// to `.ravel/_ignore/`. Transitional — dies with the fleet conversion.
@@ -98,8 +98,7 @@ pub enum MirrorState {
     Growing,
     /// A live session whose mirror has been behind for longer than
     /// [`GROWING_DIVERGENCE_LIMIT_SECS`]. Still "growing" in mechanism, but no
-    /// longer healthy: see the doc comment on that constant for the incident
-    /// that put this variant here.
+    /// longer healthy: see the doc comment on that constant for why.
     GrowingLong,
     Stale,
     Missing,
@@ -112,13 +111,12 @@ pub const LIVE_SESSION_WINDOW_SECS: u64 = 30 * 60;
 /// How long a live session's mirror may lag before `Growing` stops counting as
 /// healthy.
 ///
-/// **Why this exists.** `Growing` used to have no duration. It asked "is the
+/// **Why this exists.** Without a duration, `Growing` asks only "is the
 /// source still being written?" and never "for how long has the mirror been
 /// behind?", so a 20-minute-old live session and a session left open for three
-/// weeks produced identical green output. On 2026-08-26 that printed OK across
-/// four souls while 101.4 MB of conversation existed in exactly one place on
-/// disk. Every component did what it was built to do; the check forgot to ask
-/// one question.
+/// weeks print the same green output, while that conversation exists in
+/// exactly one place on disk. Every component does what it was built to do;
+/// the check must also ask that one question.
 ///
 /// Three days is chosen to sit well clear of a long working session (souls here
 /// run day-long ones routinely) while catching the real failure — a session
@@ -129,12 +127,12 @@ pub const GROWING_DIVERGENCE_LIMIT_SECS: u64 = 3 * 24 * 60 * 60;
 
 /// Classify one source file against its mirror.
 ///
-/// `divergence_age_secs` answers "how long has the mirror been out of date?" —
-/// the question the original classifier never asked. It is the mirror file's
+/// `divergence_age_secs` answers "how long has the mirror been out of date?".
+/// It is the mirror file's
 /// own age when a mirror exists (it was last correct when it was written), and
 /// the source's age since creation when no mirror exists (it has never been
 /// correct). `None` when the filesystem could not supply it, which downgrades
-/// to the old duration-blind behaviour rather than inventing a number.
+/// to duration-blind behaviour rather than inventing a number.
 pub fn classify_mirror_file(
     src_len: u64,
     mirror_len: Option<u64>,
@@ -245,8 +243,8 @@ pub fn claude_sessions_dir_for(repo: &Path) -> Result<PathBuf> {
     let abs = repo
         .canonicalize()
         .with_context(|| format!("canonicalize soul repo {}", repo.display()))?;
-    // Claude Code turns `/` AND `.` into `-`: spaceG.O.A.T. filed under
-    // spaceG-O-A-T-, TR1P.L3X under TR1P-L3X (verified 2026-09-22).
+    // Claude Code turns `/` AND `.` into `-`: spaceG.O.A.T. is filed under
+    // spaceG-O-A-T-, TR1P.L3X under TR1P-L3X.
     let slug = abs.to_string_lossy().replace(['/', '.'], "-");
     let home = std::env::var("HOME").context("HOME not set")?;
     Ok(PathBuf::from(home)
@@ -263,8 +261,8 @@ pub fn claude_sessions_dir_for(repo: &Path) -> Result<PathBuf> {
 /// Every `.jsonl` under `root`, recursively, sorted. Claude Code nests
 /// subagent and workflow transcripts under a session's directory
 /// (`<session>/subagents/*.jsonl`, `<session>/wf_*/*.jsonl`); a flat listing
-/// misses them. Measured 2026-09-22: W4R3Z had 21 top-level sessions and 411
-/// nested transcripts (114 MB) that no backup had ever touched.
+/// misses them, and a session folder can hold hundreds of nested
+/// transcripts.
 pub fn walk_jsonl(root: &Path) -> Vec<PathBuf> {
     fn go(dir: &Path, out: &mut Vec<PathBuf>) {
         let rd = match std::fs::read_dir(dir) {
@@ -572,9 +570,9 @@ pub(crate) fn turns_of_other_souls(
 /// file: a resumed session starts with a copy of the conversation it resumes,
 /// and a compaction or side question (`subagents/agent-acompact-…`,
 /// `agent-aside_question-…`) with a copy of its parent. Loaded as written, each
-/// copy put its turns in the store twice (spaceGOAT: 221,742 Turn rows for
-/// 131,587 turns). The first file to bring a turn in owns it; a later copy
-/// leaves it out. The store says which graph holds a turn, so no other record
+/// copy would put its turns in the store twice. The first file to bring a
+/// turn in owns it; a later copy leaves it out. The store says which graph holds a
+/// turn, so no other record
 /// of ownership is kept.
 fn owned_here(
     store: &oxigraph::store::Store,
@@ -732,8 +730,8 @@ pub fn agy_transcript_for(brain: &Path, conversation_id: &str) -> Option<AgyConv
 /// Which conversations belong to which workspace, read from the CLI's
 /// `history.jsonl` — one JSON object per user prompt carrying `workspace` and
 /// `conversationId`. This is the agy analogue of Claude Code's path slug, and
-/// unlike `conversation_summaries.db` (which stopped being written around
-/// 2026-06-18) it is current.
+/// unlike `conversation_summaries.db` (which is no longer
+/// written) it is current.
 ///
 /// Returns `workspace path → conversation ids`, in first-seen order.
 pub fn agy_workspace_map(store_root: &Path) -> Result<Vec<(String, Vec<String>)>> {
@@ -779,10 +777,9 @@ pub fn agy_workspace_map(store_root: &Path) -> Result<Vec<(String, Vec<String>)>
 ///
 /// The unattributed list is deliberately part of the return value rather than a
 /// silent filter. `history.jsonl` only records conversations that logged a user
-/// prompt through it; at least one conversation on this machine (June-era)
-/// predates that and appears nowhere in it. Such a conversation is NOT backed
-/// up, and the whole point of today's work is that an instrument must not print
-/// a clean number over data it never counted.
+/// prompt through it; a conversation older than that appears nowhere in it.
+/// Such a conversation is NOT backed up, and an instrument must not print a
+/// clean number over data it never counted.
 ///
 /// KNOWN GAP, stated rather than papered over: `conversation_summaries.db` does
 /// carry `workspace_uris` for exactly the conversations `history.jsonl` misses.
@@ -803,8 +800,8 @@ pub fn agy_conversations_for(repo: &Path) -> Result<(Vec<AgyConversation>, Vec<S
 ///     is recorded under is gone. `history.jsonl` keeps the path a prompt was
 ///     typed in, for good, so renaming a soul's folder leaves all its older
 ///     conversations pointing at a folder that no longer exists. Without this
-///     they would belong to no soul and stop being read, with nothing said
-///     (found before TR1P.L3X was renamed, 2026-11-19). The mirror sits inside
+///     they would belong to no soul and stop being read, with nothing said.
+///     The mirror sits inside
 ///     the repo and moves with it, and conversation ids are unique, so a copy
 ///     already here is evidence, the same rule the claude-code side uses for
 ///     a renamed session directory ([`sibling_slugs_for`]).
@@ -971,8 +968,8 @@ fn write_agy_manifest(repo: &Path, m: &std::collections::HashMap<String, String>
 
 /// Whether the machine-wide unattributed list differs from the one this
 /// process last printed. The list is the same for every soul, and the daemon
-/// syncs every soul every 30 seconds: printing it each time filled
-/// raveld.log with 1.6 GB of one warning (goodlux, 2026-11-10). It is said
+/// syncs every soul every 30 seconds: printing it each time would fill
+/// raveld.log with gigabytes of one warning. It is said
 /// once, again whenever it changes, and `ravel status` always shows it.
 fn unattributed_changed(now: &[String]) -> bool {
     static LAST: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
@@ -1032,9 +1029,9 @@ pub fn sync_agy(repo: &Path) -> Result<AgyStats> {
 }
 
 /// How much of an Antigravity conversation is loaded, kept in the agy
-/// manifest as one line of JSON. (Before 0.11.14 the manifest held the
-/// file's hash; such an entry is not this, and the conversation is loaded
-/// whole once more.)
+/// manifest as one line of JSON. (An entry that holds the file's hash
+/// instead, as older builds wrote, is not this, and the conversation is
+/// loaded whole once more.)
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 struct AgyLoaded {
     /// The byte after the last line loaded.
@@ -1072,9 +1069,9 @@ fn sync_agy_one(
         .and_then(|v| serde_json::from_str::<AgyLoaded>(v).ok())
         .filter(|_| to.is_file());
 
-    // Nothing has touched the source since all of it was loaded. (Until
-    // 0.11.14 every conversation of every soul was hashed whole, twice,
-    // on every pass, to learn this.)
+    // Nothing has touched the source since all of it was loaded. (Without
+    // this, every conversation of every soul would be hashed whole on every
+    // pass to learn this.)
     if let Some(w) = &was {
         let same_bytes = w.len == src_len
             && (w.mtime == src_mtime || mark_before(&c.source, src_len) == Some(w.mark));
@@ -1207,8 +1204,7 @@ fn sync_agy_one(
 /// A soul is a git repo. When its folder is renamed while raveld runs, the
 /// path raveld was started with is simply gone, and a pass that makes the
 /// folders it needs would build an empty soul at the old name and fill it
-/// with a second, partial store: that happened to lUX within a minute of its
-/// rename (2026-11-19). A pass never creates the soul it serves.
+/// with a second, partial store. A pass never creates the soul it serves.
 fn refuse_a_folder_that_is_not_a_repo(repo: &Path) -> Result<()> {
     if repo.join(".git").exists() {
         return Ok(());
@@ -1322,8 +1318,7 @@ pub fn sync_soul_among(
             let len = std::fs::metadata(&path).map(|m| m.len()).unwrap_or(0);
             // An older dated copy of a session that the current file still
             // holds in full: loading it would put every one of its turns in
-            // the store twice (selkie, 2026-11-01: lUX had 484,681 Turn rows
-            // for 379,896 turns). Its graph is cleared; the file stays.
+            // the store twice. Its graph is cleared; the file stays.
             let sup_key = format!("superseded:{name}");
             if manifest.get(&sup_key) == Some(&len) {
                 stats.superseded += 1;
@@ -1490,7 +1485,7 @@ pub fn sync_soul_among(
 /// Per-conversation ingest bookkeeping: `<conversation uuid>\t<version key>`,
 /// plus one `export:<name>\t<bytes of its conversations.json>` line per
 /// export, which is what lets an unchanged shelf cost one stat per export
-/// instead of a 256 MB parse every 30 seconds.
+/// instead of a full parse every 30 seconds.
 const CLAUDE_AI_MANIFEST: &str = ".ravel/_ignore/ingest-manifest-claude-ai.tsv";
 
 /// The outcome of `import_claude_ai`.
@@ -1746,11 +1741,11 @@ pub fn sync_claude_ai(repo: &Path) -> Result<ClaudeAiStats> {
 ///
 /// Claude Code names a session directory after the repo's absolute path with
 /// `/` → `-`, so ANY change to the path spells a different directory. In
-/// practice the change that actually happens is cosmetic — `spaceG.O.A.T.`
-/// became `spaceGOAT`, `M4RQ` became `m4rq` — and the old directory keeps its
-/// sessions forever (Claude's `cleanupPeriodDays` here is 99999, so nothing
-/// expires). Normalizing to letters and digits makes those renames comparable
-/// without matching two genuinely different repos that merely share a word.
+/// practice the change that actually happens is cosmetic — dots dropped,
+/// letters changing case — and the old directory keeps its sessions forever
+/// (with a large `cleanupPeriodDays`, nothing expires). Normalizing to
+/// letters and digits makes those renames comparable without matching two genuinely
+/// different repos that merely share a word.
 fn slug_core(slug: &str) -> String {
     slug.chars()
         .filter(|c| c.is_ascii_alphanumeric())
@@ -1794,17 +1789,15 @@ pub struct SiblingSlug {
 /// ONE directory — the slug for the repo's current path. Rename the repo and
 /// the old directory keeps every session it ever held, outside the counted set:
 /// not stale, not missing, simply never looked at. The verdict stays a clean
-/// `0 missing` while history sits unbacked-up. That cost spaceGOAT 42.8 MB of
-/// April–May conversations, which a full backfill of the current slug swept
-/// past without a word.
+/// `0 missing` while history sits unbacked-up, and a full backfill of the
+/// current slug sweeps past it without a word.
 ///
-/// **The second blind spot (2026-09-24).** Counting by NAME is not counting
-/// bytes. Moving the repos behind a symlink (`~/repos` → `/Volumes/f00/repos`)
-/// left sessions that were open during the move writing to the old directory.
-/// Their names were already in the mirror, so health said "already mirrored"
-/// while seven souls' mirrors fell behind by megabytes and W4R3Z's new
-/// subagent transcripts were never copied at all. Now every transcript,
-/// nested ones included, is compared by size against the mirror.
+/// **The second blind spot.** Counting by NAME is not counting bytes.
+/// Moving a repo behind a symlink leaves sessions that were open during the
+/// move writing to the old directory. Their names are already in the mirror,
+/// so health says "already mirrored" while the mirror falls behind and new
+/// subagent transcripts are never copied at all. So every transcript, nested
+/// ones included, is compared by size against the mirror.
 ///
 /// Two classes, kept apart on purpose:
 ///   - **proven** — the directory holds at least one session file this repo's
@@ -1838,7 +1831,7 @@ fn sibling_slugs_in(projects: &Path, current: &Path, mirror: &Path) -> Result<Ve
     let core = slug_core(&current_name);
     let len_of = |p: &Path| std::fs::metadata(p).map(|m| m.len()).ok();
     // Top-level mirror filenames with their sizes. A hand backfill may have
-    // stored a session under a date prefix (`2026-07-23-<id>.jsonl`).
+    // stored a session under a date prefix (`YYYY-MM-DD-<id>.jsonl`).
     let top_mirrored: Vec<(String, u64)> = std::fs::read_dir(mirror)
         .map(|rd| {
             rd.filter_map(|e| e.ok())
@@ -1960,7 +1953,7 @@ pub fn diagnose(repo: &Path, sessions_src: Option<&Path>) -> Result<Vec<DiagFind
     let mut out: Vec<DiagFinding> = Vec::new();
     let mut push = |attention: bool, line: String| out.push(DiagFinding { attention, line });
 
-    // Layout — pocket law (2026-08-05).
+    // Layout — pocket law.
     let legacy: Vec<&str> = LEGACY_DIRS
         .iter()
         .filter(|(old, _)| repo.join(old).exists())
@@ -1979,7 +1972,7 @@ pub fn diagnose(repo: &Path, sessions_src: Option<&Path>) -> Result<Vec<DiagFind
         );
     }
 
-    // Kit, and the hook it used to ship. raveld is the writer (2026-09-22):
+    // Kit, and the hook older kits shipped. raveld is the writer:
     // the SessionEnd hook is a SECOND writer while a `ravel-sync` binary is
     // still installed beside it, and inert once that binary is gone.
     let kit_reg = std::fs::read_to_string(repo.join(".lex/repo.yml"))
@@ -2066,10 +2059,9 @@ pub fn diagnose(repo: &Path, sessions_src: Option<&Path>) -> Result<Vec<DiagFind
         } else {
             push(false, summary);
         }
-        // The age question `growing` used to skip. A live session is healthy;
-        // a live session whose mirror has been behind for weeks is a backup
-        // deferred indefinitely, and it used to print exactly as green as the
-        // healthy one.
+        // The age question. A live session is healthy; a live session whose
+        // mirror has been behind for weeks is a backup deferred indefinitely,
+        // and must not print as green as the healthy one.
         if !long_lag.is_empty() {
             let unmirrored: u64 = long_lag.iter().map(|(_, _, b)| *b).sum();
             let worst = long_lag.iter().map(|(_, d, _)| *d).max().unwrap_or(0);
@@ -2095,7 +2087,7 @@ pub fn diagnose(repo: &Path, sessions_src: Option<&Path>) -> Result<Vec<DiagFind
             format!("mirror: source dir {} absent; mirror exists (archived soul?) — verify the slug if this soul is active", src.display()),
         );
     } else {
-        // A Gemini-only soul (kira) has no Claude Code directory and never
+        // A Gemini-only soul has no Claude Code directory and never
         // will; its backup is the agy shelf. Do not shout about the dialect
         // it does not speak.
         let agy_n = walk_jsonl(&repo.join(AGY_TRANSCRIPTS_SUBDIR)).len();
@@ -2424,9 +2416,9 @@ mod tests {
         fs::remove_dir_all(&repo).ok();
     }
 
-    /// The 2026-11-21 fault: one line added to a 62,000-turn session made a
-    /// pass copy, read and rewrite all of it. A pass now takes only what is
-    /// new, and still starts over when the earlier bytes are not the same.
+    /// One line added to a long session must not make a pass copy, read and
+    /// rewrite all of it. A pass takes only what is new, and still starts
+    /// over when the earlier bytes are not the same.
     #[test]
     fn a_grown_transcript_is_picked_up_where_the_last_pass_stopped() {
         use std::io::Write;
@@ -2592,12 +2584,9 @@ mod tests {
         );
     }
 
-    /// THE 2026-08-26 INCIDENT, pinned as a test.
-    ///
-    /// A live session whose mirror has been behind for weeks used to be
-    /// indistinguishable from one that started twenty minutes ago: both
-    /// `Growing`, both green. Four souls printed OK over 101.4 MB that existed
-    /// in one place. The classifier now asks how long, and the two cases part.
+    /// A live session whose mirror has been behind for weeks must not look
+    /// like one that started twenty minutes ago, though both are `Growing`.
+    /// The classifier asks how long, and the two cases part.
     #[test]
     fn a_live_session_lagging_for_weeks_is_no_longer_green() {
         let w = LIVE_SESSION_WINDOW_SECS;
@@ -2648,9 +2637,8 @@ mod tests {
         );
     }
 
-    /// `spaceG.O.A.T.` → `spaceGOAT` and `M4RQ` → `m4rq` are the renames that
-    /// actually happened on this machine; two different repos that merely share
-    /// a word are not.
+    /// Renames like `spaceG.O.A.T.` → `spaceGOAT` and `M4RQ` → `m4rq` match;
+    /// two different repos that merely share a word do not.
     #[test]
     fn slug_core_matches_renames_not_neighbours() {
         assert_eq!(
@@ -3091,9 +3079,9 @@ mod tests {
         assert_eq!(walk_jsonl(&dst).len(), 2);
     }
 
-    /// Pinned from 2026-09-24: moving the repos behind a symlink left open
-    /// sessions writing to the OLD directory. Their names were in the mirror,
-    /// so health said "already mirrored" while the mirror fell behind. The
+    /// Moving a repo behind a symlink leaves open sessions writing to the
+    /// OLD directory. Their names are in the mirror, so health says "already
+    /// mirrored" while the mirror falls behind. The
     /// scan must compare BYTES, walk nested subagent files, honour a
     /// date-prefixed backfill copy, and let a just-written file count as live.
     #[cfg(unix)]

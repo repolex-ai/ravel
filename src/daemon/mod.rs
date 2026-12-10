@@ -1,6 +1,6 @@
 //! raveld — the one daemon per machine that owns every soul's transcript store.
 //!
-//! What raveld is (goodlux, 2026-09-22, following pand): the only process
+//! What raveld is (per goodlux, following pand): the only process
 //! that writes a soul's `.ravel/_ignore/` — the transcript mirror and the
 //! graph. It watches the harness's transcript folders itself and brings every
 //! registered soul up to date on a schedule. There are no hooks. `ravel` (the
@@ -213,8 +213,8 @@ impl Daemon {
 
     /// A soul as a URL names it: `/ravel/{org}/{store}/...`, org its squad
     /// and store its username. Never a hash: an id here is refused like any
-    /// other unknown name, with the names that do work (goodlux,
-    /// 2026-11-20: usernames across the board, one way to say who).
+    /// other unknown name, with the names that do work (per goodlux:
+    /// usernames across the board, one way to say who).
     pub fn soul_named(&self, org: &str, store: &str) -> Result<&Soul> {
         let want = format!("{org}/{store}");
         if let Some(s) = self

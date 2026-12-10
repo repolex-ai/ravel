@@ -1,7 +1,7 @@
 //! Move a store that was written under the old addresses to the soul's own.
 //!
-//! Until 0.10.0 every soul's store used the same addresses,
-//! `https://repolex.ai/ravel/…`. They now start with the soul's root,
+//! The old addresses are the same for every soul's store,
+//! `https://repolex.ai/ravel/…`. A soul's own start with the soul's root,
 //! `https://repolex.ai/{squad}/{user}/ravel/…` ([`crate::names`]).
 //!
 //! The move builds a second store beside the first, copies every statement

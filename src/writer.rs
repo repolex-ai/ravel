@@ -1,5 +1,5 @@
 //! Who writes a soul's memory: a harness's own command line, run on the
-//! user's subscription (goodlux, 2026-11-05: subscription first, and harness
+//! user's subscription (per goodlux: subscription first, and harness
 //! independent — ravel must work for a soul that never touches Claude).
 //!
 //! The memory needs one thing from a model: a structured answer to a prompt.
@@ -10,7 +10,7 @@
 //! 2. **A structured answer.** A JSON schema, or JSON that can be held to one.
 //! 3. **The user's own login.** The subscription the user already has, never
 //!    an API key in the environment (an exported key leaks into every child
-//!    process and bills per call; it billed goodlux once, 2026-09-30).
+//!    process and bills per call).
 //! 4. **No tools, no project.** No file access, no MCP servers, no hooks, and
 //!    no project instructions picked up from the working directory.
 //! 5. **Nothing written where ravel reads.** A writer's sessions are a reading
@@ -90,7 +90,7 @@ impl Harness {
     /// The model a writer uses when the config names none.
     pub fn default_model(self) -> &'static str {
         match self {
-            // goodlux, 2026-10-15: Haiku. It relived all 20 souls cleanly.
+            // Haiku, per goodlux: it relives a soul's memory cleanly.
             Harness::ClaudeCode => "claude-haiku-5-5",
             _ => "",
         }
@@ -127,8 +127,8 @@ impl Harness {
 ///
 /// Matched loosely, because the wording has changed between Claude Code
 /// versions ("Claude AI usage limit reached|<epoch>", "You've hit your
-/// limit · resets 3pm") and no copy of the current one was on this machine to
-/// test against (2026-11-05).
+/// limit · resets 3pm") and no copy of the current one is at hand to test
+/// against.
 pub fn is_usage_limit(e: &anyhow::Error) -> bool {
     is_usage_limit_text(&format!("{e:#}"))
 }
@@ -144,8 +144,8 @@ pub fn is_usage_limit_text(m: &str) -> bool {
 }
 
 /// Claude through Claude Code's print mode, on the user's subscription: no
-/// API key, nothing billed per call (goodlux, 2026-10-06: the memory index
-/// must run on a subscription).
+/// API key, nothing billed per call (per goodlux: the memory index must
+/// run on a subscription).
 ///
 /// Each call is one `claude -p` with no tools, no MCP servers, no settings
 /// (so no hooks), no skills and no thinking. `ANTHROPIC_API_KEY` is removed
@@ -227,7 +227,7 @@ impl Llm for ClaudeCode {
             }
         });
         // Thinking off: about a minute and thousands of tokens per call for
-        // no better notes (measured 2026-10-06).
+        // no better notes, as measured.
         let mut child = Command::new("claude")
             .env("MAX_THINKING_TOKENS", "0")
             .current_dir(&self.dir)
@@ -358,9 +358,9 @@ impl Llm for ClaudeCode {
 /// API credits. **Not a memory writer**: the writer contract above forbids an
 /// API key, and the daemon never opens one. It exists for one job, run by
 /// hand: `raveld reword-api`, moving an old memory to the current merge
-/// wording all at once instead of a few merges a pass (goodlux, 2026-11-25:
-/// the rewording backlog on the Max plan's API credits, the ongoing writing
-/// stays on the subscription).
+/// wording all at once instead of a few merges a pass (per goodlux: a
+/// rewording backlog goes on API credits, the ongoing writing stays on the
+/// subscription).
 ///
 /// The key is read from the macOS keychain (`security`, account `ravel`,
 /// service [`AnthropicApi::KEYCHAIN_SERVICE`]) when the writer opens, held in
@@ -419,9 +419,9 @@ impl Llm for AnthropicApi {
             "max_tokens": 4096,
             "system": system,
             "messages": [{"role": "user", "content": user}],
-            // Thinking on (adaptive, Haiku 5.5's default). Tried off at
-            // effort low, 2026-11-25: one-shot and unable to think, Haiku sent
-            // the same 309-byte line back to all twelve "too long" asks.
+            // Thinking on (adaptive, Haiku 5.5's default). Off at effort
+            // low, one-shot and unable to think, Haiku sends the same line
+            // back to every "too long" ask.
             "output_config": {"effort": "medium", "format": {"type": "json_schema", "schema": schema}},
         });
         let res = self

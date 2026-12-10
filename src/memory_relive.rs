@@ -12,8 +12,6 @@
 //! soul, with its SOUL.md, because in OptMem the agent merges its own memory
 //! (a merge written without it turned a soul's first-person line into one
 //! about the human).
-//!
-//! Spec and decision log: spaceGOAT `Soul/Note/ravel-optmem-graph-spec.md`.
 
 use crate::memory::{self, ENTRY_CHARS, WAKE_LINES};
 use crate::memory_extract::{
@@ -32,8 +30,7 @@ pub const STRETCH_CHARS: usize = 24_000;
 /// How much of SOUL.md is shown as who the soul is.
 const SOUL_CHARS: usize = 6_000;
 /// Asks for a line that fits before the run stops. OptMem's agent is refused
-/// until it complies, and models trim bytes a few at a time (Sonnet 5.5:
-/// 290, 287, 287, 284, 283 on one merge, 2026-10-13), so the cap is high: it
+/// until it complies, and models trim bytes a few at a time, so the cap is high: it
 /// only stops a reader that never complies. That is a defect to stop on, not
 /// a block to skip (the tree needs every block).
 const ASKS: usize = 12;
@@ -516,8 +513,8 @@ fn ask_line(
                     why
                 };
                 refused.push(format!("{why} — {line}"));
-                // A session refused three times in a row can dig in: on
-                // spaceGOAT one answered "5 lines" with 7, then 9, up to 27.
+                // A session refused three times in a row can dig in, answering
+                // a request for fewer lines with more lines each time.
                 // From the fourth ask on, a fresh session gets the whole ask.
                 if n == 3 && llm.context_tokens() > 0 {
                     llm.reset();
@@ -564,9 +561,9 @@ fn is_policy_refusal(e: &anyhow::Error) -> bool {
     m.contains("anthropic.com/legal/aup") || m.contains("can't help with this")
 }
 
-/// The writer answered in words instead of the line it owed. On TR1P, deep in
-/// a session: "I won't call StructuredOutput again for this. The nine lines
-/// are already saved…". The session believes it is done; a fresh one is not.
+/// The writer answered in words instead of the line it owed: deep in a
+/// session it can decide the work is already saved and stop calling the
+/// tool. The session believes it is done; a fresh one is not.
 fn is_balk(e: &anyhow::Error) -> bool {
     format!("{e:#}").contains("returned no structured output")
 }
@@ -590,8 +587,8 @@ fn call_or_fresh(
 }
 
 /// A line that is itself JSON is a writer answering in the shape it was asked
-/// for once, not with the line: Sonnet 5.5, re-asked to shorten a note, gave
-/// `[{"text": "…", "turns": [5]}]` as the line 14 times on nug3. OptMem's
+/// for once, not with the line: a model re-asked to shorten a note can give
+/// `[{"text": "…", "turns": [5]}]` as the line, again and again. OptMem's
 /// `check` cannot see it (one line, short enough), so it is refused here and
 /// asked again like any other refusal, never unwrapped by guesswork.
 fn not_wrapped(line: String) -> Result<String, String> {
@@ -1218,8 +1215,8 @@ pub fn relive(
         //    in order, so a gap read later would land behind notes that came
         //    after it. The one exception is a stretch the model's usage
         //    policy refuses twice, once in a fresh session: it is marked read
-        //    with no notes, and the gap is logged (goodlux, 2026-10-15: leave
-        //    blanks, don't fight the classifier).
+        //    with no notes, and the gap is logged (per goodlux: leave
+        //    blanks rather than fight the classifier).
         let mut refusals = 0;
         let mut balked = false;
         let answer = loop {

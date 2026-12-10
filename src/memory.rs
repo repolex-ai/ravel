@@ -1,8 +1,7 @@
 //! OptMem, exactly: the memory's tree shape, its merge prompts and its wake
 //! cover, ported line for line from OptMem's `memo`
-//! (github.com/VictorTaelin/OptMem, commit 1fb164c). goodlux, 2026-10-13:
-//! implement OptMem's algorithm as a graph in ravel — not something similar,
-//! not something clever.
+//! (github.com/VictorTaelin/OptMem, commit 1fb164c). Per goodlux, this is
+//! OptMem's own algorithm as a graph in ravel, not a variant of it.
 //!
 //! - The LOG is the soul's notes in the order they were noted. A note's
 //!   identity in the tree is its position, `#0, #1, …`.

@@ -344,7 +344,7 @@ mod tests {
         assert_eq!(count(&s, &q), 3);
     }
 
-    /// calamus 0.1.2: a fanned-out name inside GRAPH ?g used to come back
+    /// A fanned-out name inside GRAPH ?g comes back with ?g bound, never
     /// with ?g empty and no error.
     #[test]
     fn a_fanned_out_name_keeps_its_graph() {

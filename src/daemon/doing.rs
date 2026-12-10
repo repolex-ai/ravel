@@ -1,9 +1,9 @@
 //! What raveld is doing right now, kept so the memory watch can say it.
 //!
-//! On 2026-11-21 raveld's memory rose by gigabytes twice (09:02, 09:12) with
-//! no log line to say why: a sync pass, a memory pass and a request each log
-//! only when they finish, and only some of them. Each now holds a [`Doing`]
-//! while it runs, and the watch in `http` writes the list when memory is high.
+//! raveld's memory can rise by gigabytes with no log line to say why: a sync
+//! pass, a memory pass and a request each log only when they finish, and only
+//! some of them. Each holds a [`Doing`] while it runs, and the watch in `http`
+//! writes the list when memory is high.
 
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, Ordering};

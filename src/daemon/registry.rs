@@ -5,9 +5,9 @@
 //! read from `.lex/repo.yml` (git-lex writes `genesis_sha` there) or, failing
 //! that, from git itself. Derived, never typed in.
 //!
-//! SIX CHARACTERS, EVERYWHERE (goodlux, 2026-09-18, ruled for pan; ravel
-//! copies it): the id in a route, in a log line and on the command line is
-//! one value. `SOUL_ID_LEN` is the one place the length is written down.
+//! SIX CHARACTERS, EVERYWHERE (per goodlux, as in pan): the id in a route,
+//! in a log line and on the command line is one value. `SOUL_ID_LEN` is the one
+//! place the length is written down.
 //!
 //! A configured path that cannot be resolved does not stop the daemon: the
 //! other souls still need their backups. It is reported by name in `/health`
@@ -33,7 +33,7 @@ pub struct Soul {
 
 impl Soul {
     /// The soul's username, from `.lex/repo.yml`: the only name a soul has
-    /// in a URL (goodlux, 2026-11-20). `id` and `genesis` are for raveld's
+    /// in a URL (per goodlux). `id` and `genesis` are for raveld's
     /// own bookkeeping and for matching a caller's token; neither is an
     /// address. None when the repo has no username yet.
     pub fn address(&self) -> Option<String> {

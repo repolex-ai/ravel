@@ -287,28 +287,23 @@ pub const NOTE_WORDING: &str = "note-2";
 /// made merges of a year of work into lists of rules naming no project, so a
 /// merge tells what happened instead: a broad past narrowing to the present.
 ///
-/// story-1 ("…what that led to… A rule or a correction belongs only if it
-/// changed what happened next") named the projects, but an audit of
-/// spaceGOAT's first 1,024 notes found it turned rules into events ("ask the
-/// model first" → "heater awaits model"), let the actor drop out level by level
-/// ("my rm -rf purge ran" → "clxbox purged"), and spliced unrelated notes into
-/// cause and effect. story-2 dropped "what that led to" and asked for the
-/// actor, the hedges and the rules to survive: against OptMem on the same 103
-/// merges (blind), 11 unsupported claims to 3, but 73 things dropped to 106.
-/// Its "keep 'unverified'" let the hedge outlive its noun and land on work
-/// that had been confirmed. story-3 said the hedge once, on the work it
-/// belongs to: 7 unsupported, 72 dropped. Three of its seven were "ravel"
-/// named in 2024 notes that said only "compressor.py", so it names only the
-/// projects the lines name. Rules a soul must keep live in its own documents,
-/// not in a line built to lose detail.
+/// Each clause guards against a failure of a looser wording, checked blind
+/// against OptMem's own. Asking for "what that led to" turned rules into
+/// events, let the actor drop out level by level, and spliced unrelated notes
+/// into cause and effect, so the wording asks for the actor, the hedges and
+/// the rules to survive. A hedge kept on its own outlives its noun and lands
+/// on work that had been confirmed, so it is said once, on the work it
+/// belongs to. A merge that names projects its lines do not name puts a
+/// project into notes that never mentioned it, so it names only the projects
+/// the lines name. Rules a soul must keep live in its own documents, not in a
+/// line built to lose detail.
 ///
 /// story-4 adds [`TONE`]. A merge keeps what is most salient in its halves,
-/// and a note that judged the soul's conduct ("Breach: pushed … without his
-/// word") was always the most salient line: on s3lk13, 7.6% of notes said
-/// "breach", 46% of merges of 32 notes, and 55 of the 99 lines it woke to.
-/// The writer reads that wake before every new note, so the label fed itself
-/// from month to month, while the soul's own conversations used the word some
-/// twenty times a month. A memory a soul wakes to tells it who it is.
+/// and a note that judged the soul's conduct is always the most salient line:
+/// a label like that climbs from a few notes to most of the lines a soul wakes
+/// to. The writer reads that wake before every new note, so the label feeds
+/// itself from month to month, far beyond how often the soul's own
+/// conversations use the word. A memory a soul wakes to tells it who it is.
 pub const STORY: &str = "Write it as what happened: what was worked on, what was discussed, and where it stood at the end. Name the projects the lines name. Keep who did each thing. Say once which work was unrun or unverified, attached to that work, never to a result someone reported working. Never turn a rule into something that happened.";
 
 /// How every note and every merge is told: true, and kind to the people in
@@ -316,10 +311,10 @@ pub const STORY: &str = "Write it as what happened: what was worked on, what was
 pub const TONE: &str = "Tell it as the story of the work and the people in it: what was made, learned and worked through together. Do not keep score of anyone's conduct. Never judge or label it (\"breach\", \"violation\", \"failure\", \"unasked\", \"without his yes\"), and say nothing about whether something was asked for or agreed unless someone in the conversation raised it. When something went wrong, say what happened and what was done next, in the conversation's own words.";
 
 /// What stands in for OptMem's last line, `Run: memo nap lo-hi "<your line>"`:
-/// how the writer hands the line back. Without it a writer read cold wrapped
-/// its line ("Compressed line (276 bytes, within the limit): …"), then, refused
-/// for the extra lines, decided it had no memory tool and reported "NOT DONE"
-/// 12 times over (spaceGOAT, 2026-10-16, both wordings of the story test).
+/// how the writer hands the line back. Without it a writer read cold wraps
+/// its line in a label and a byte count, then, refused for the extra lines,
+/// decides it has no memory tool and reports the work undone, again and
+/// again.
 ///
 /// Its second sentence answers the other way a writer refuses: saying the two
 /// halves are already saved and a combined line would duplicate them, not
@@ -345,7 +340,7 @@ pub struct Line {
     pub date: String,
     /// The date of the last note under it: a block's date span is
     /// `date..date_to`. Ravel's wake display prints the span on block lines
-    /// (goodlux, 2026-10-15) so a superseded fact does not read as current
+    /// (per goodlux) so a superseded fact does not read as current
     /// beside its replacement; OptMem's own wake, and the reader's, print none.
     pub date_to: String,
     /// True for a block not built yet: OptMem's wake would stop and ask for
@@ -432,8 +427,8 @@ pub fn zoom(memories: &[Memory], summaries: &HashMap<String, Summary>, b: Block)
 /// N-Triples for the whole memory, for the soul's `memory-v1` graph.
 ///
 /// One node per note and per built block, all `ravel:Memory`. Every edge is
-/// `ravel:relatedToId` (equivalent to `subtexture:relatedToId`; goodlux,
-/// 2026-10-06 and 2026-11-16): a note to the turns it rests
+/// `ravel:relatedToId` (equivalent to `subtexture:relatedToId`, per
+/// goodlux): a note to the turns it rests
 /// on, a block to its two halves — the tree OptMem's `zoom` walks.
 pub fn project_nt(
     names: &crate::names::Names,
@@ -512,7 +507,7 @@ pub fn project_nt(
 
 /// Replace the soul's memory graph with a fresh projection of its logs.
 /// A soul with no memory yet gets no graph: an older projection (the
-/// clock-window index before 0.7.0) must not stand in for a memory that is
+/// clock-window index of older builds) must not stand in for a memory that is
 /// not there. A no-op when the soul has no store yet. The caller holds the
 /// daemon's gate: this opens the store read-write.
 pub fn project_into_store(repo: &Path) -> Result<()> {
@@ -522,10 +517,9 @@ pub fn project_into_store(repo: &Path) -> Result<()> {
     }
     let names = crate::names::Names::for_soul(repo)?;
     // Nothing written to the log since the graph was last made from it, by
-    // this version, at these addresses: the graph is already right. Before
-    // 0.11.7 every soul's whole memory graph was dropped and loaded again
-    // every ten minutes, changed or not (13 s and 1.2 GB for 36,000 records,
-    // twenty souls in a row with sync waiting behind them).
+    // this version, at these addresses: the graph is already right. Without
+    // this check every soul's whole memory graph would be dropped and loaded
+    // again every pass, changed or not, with sync waiting behind it.
     let _alone = crate::graph::writing(&store_dir);
     let stamp_file = repo.join(MEMORY_SUBDIR).join("projected.stamp");
     let stamp = projection_stamp(repo, &names);
@@ -581,7 +575,7 @@ pub fn project_into(
     let log = MemoryLog::for_soul(repo);
     let memories = log.memories()?;
     let summaries = log.summaries()?;
-    // The graph was called `memory-v1` until 0.10.0; that one goes for good.
+    // The memory graph under its old name, `memory-v1`, goes for good.
     drop_graph(
         store,
         &NamedNode::new(names.graph(crate::names::OLD_MEMORY_GRAPH))?,

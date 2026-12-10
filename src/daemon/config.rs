@@ -31,7 +31,7 @@ use anyhow::{Context, Result};
 use serde::Deserialize;
 use std::path::{Path, PathBuf};
 
-/// Ruled 2026-09-22 (goodlux): 7881 for now.
+/// 7881 for now, per goodlux.
 pub const DEFAULT_PORT: u16 = 7881;
 /// How often the daemon looks for new or grown transcripts. A pass over an
 /// unchanged soul costs about a second (the ingest manifest skips everything
@@ -129,7 +129,7 @@ pub struct DaemonConfig {
     pub human: Option<String>,
     /// Who keeps the memories up to date. `None`: nobody, and raveld never
     /// calls a model — a machine's subscription is spent only when a human
-    /// wrote `memory:` here (goodlux, 2026-11-05).
+    /// wrote `memory:` here (per goodlux).
     pub memory: Option<MemoryWriter>,
     /// Lines of the file that parse but do nothing, said on every /health.
     pub warnings: Vec<String>,
@@ -192,7 +192,7 @@ fn registered_souls(file: &Path) -> Result<Vec<PathBuf>> {
 
 /// The log's cap: past [`LOG_CAP`] bytes raveld keeps only its newest
 /// [`LOG_KEEP`], so a log nobody remembers exists cannot fill the disk
-/// (goodlux, 2026-11-10).
+/// (per goodlux).
 pub const LOG_CAP: u64 = 100 * 1024 * 1024;
 pub const LOG_KEEP: u64 = 50 * 1024 * 1024;
 

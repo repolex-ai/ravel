@@ -1,8 +1,8 @@
 //! ravel — the command line. A thin client of raveld; it never opens a store.
 //! When raveld is not running, any command here starts it first
-//! (goodlux, 2026-09-22). Every command is explained in [`HELP`], which
-//! `ravel --help` prints: what it does, what it reads, and when to use it
-//! (goodlux, 2026-11-12). No flags.
+//! (per goodlux). Every command is explained in [`HELP`], which
+//! `ravel --help` prints: what it does, what it reads, and when to use it.
+//! No flags.
 
 use anyhow::{anyhow, Context, Result};
 use ravel::client::{ensure_running, Client};
@@ -10,8 +10,7 @@ use ravel::daemon::config::DaemonConfig;
 use serde_json::Value;
 
 /// `ravel --help`. Each command says what it does, what it reads, and when
-/// to reach for it: a list of names alone told a reader nothing (goodlux,
-/// 2026-11-12).
+/// to reach for it: a list of names alone tells a reader nothing.
 const HELP: &str = "\
 ravel {version}: keeps every conversation a soul has, in every harness, as a
 graph. Talks to raveld, the background daemon, and starts it if it is not
@@ -144,7 +143,7 @@ fn has_unknown_flag(args: &[&str]) -> bool {
 fn main() -> Result<()> {
     let mut args: Vec<String> = std::env::args().skip(1).collect();
     // `--json` is the one flag, and only `query` and `sparql` take it
-    // (stored-query spec, goodlux 2026-11-27).
+    // (stored-query spec).
     let json = matches!(args.first().map(String::as_str), Some("query" | "sparql"))
         && args.iter().any(|x| x == "--json");
     if json {
@@ -175,8 +174,8 @@ fn main() -> Result<()> {
                 .unwrap_or(1);
             std::process::exit(code);
         }
-        // `memory` became `biography` and `optmem` in 0.9.4-0.9.5 (goodlux,
-        // 2026-11-12: the word was too general for one of many memories).
+        // The old `memory` command points to `biography` and `optmem`: the
+        // word is too general for one of many memories.
         ["memory", ..] => {
             eprintln!("ravel memory is gone: the whole story is `ravel biography`, and its tools are `ravel optmem` (open, recall, check, wake). `ravel --help` explains each.");
             std::process::exit(2);
@@ -436,7 +435,7 @@ fn souls(client: &Client) -> Result<()> {
 
 /// An RFC 3339 instant in this machine's local time: `2024-03-07 06:22`.
 /// Memories are stored in UTC; shown in UTC, a late-evening event lands on
-/// the next day (4m41th34's "conscious on 08-04" was 08-03 local).
+/// the next day.
 fn short(ts: &str) -> String {
     chrono::DateTime::parse_from_rfc3339(ts)
         .map(|t| {
@@ -482,7 +481,7 @@ fn span(from: &str, to: &str) -> String {
 /// architecture. Today optmem's index, which the soul wrote for itself, is
 /// the only section; a statistics section, or another architecture's, would
 /// follow it. "biography", not "autobiography": not every section will be
-/// self-written (goodlux, 2026-11-12).
+/// self-written (per goodlux).
 fn biography(client: &Client, id: &str) -> Result<()> {
     println!("# {} ({id}): biography\n", soul_name(client, id));
     optmem_wake(client, id)
@@ -503,7 +502,7 @@ fn optmem_wake(client: &Client, id: &str) -> Result<()> {
         v["memories"], v["summaries"]
     );
     // A merge reads like a statement of fact, but it is how things stood over
-    // its dates (selkie, 2026-11-01: an April rule had since changed).
+    // its dates: a rule it records may have changed since.
     println!("Oldest first. Each line is how things stood over its dates; where two disagree, the later one is current.");
     print_lines(&lines);
     Ok(())
@@ -511,7 +510,7 @@ fn optmem_wake(client: &Client, id: &str) -> Result<()> {
 
 /// `ravel optmem`: a short page, never the index. What optmem is, where this
 /// soul's stands, and the commands, so a bare `ravel optmem` cannot pour
-/// 25,000 characters into a context (goodlux, 2026-11-12).
+/// tens of thousands of characters into a context.
 fn optmem(client: &Client, id: &str) -> Result<()> {
     let v = client.get(&format!("/ravel/{id}/memory"))?;
     println!("{OPTMEM_IS}.");
@@ -1028,7 +1027,7 @@ fn query(client: &Client, id: &str, q: &str, json: bool) -> Result<()> {
 /// `ravel sparql help`: what a query can ask, read from the ontology built
 /// into this binary, so it can never drift from what ravel declares. The
 /// layout and the examples are what the ontology cannot say, and what a first
-/// query trips on: without `GRAPH`, nothing matches (goodlux, 2026-11-12).
+/// query trips on: without `GRAPH`, nothing matches.
 fn query_help() -> Result<String> {
     use oxigraph::io::{RdfFormat, RdfParser};
     use oxigraph::model::{Term, TermRef};
