@@ -45,8 +45,15 @@ username: ada
 
 ```sh
 mkdir -p ~/.config/ravel
-cp config.example.yml ~/.config/ravel/config.yml   # edit the souls: list
+cp config.example.toml ~/.config/ravel/config.toml   # edit the souls list
 ```
+
+With Subtexture set up on the machine, the file is
+`~/.config/subtexture/ravel/config.toml` instead, and it needs no `souls` and
+no `port`: the souls are the soul repos in `~/.config/subtexture/stores.toml`,
+the one registry every daemon reads, and the port comes from Subtexture's
+`config.toml`. An earlier `~/.config/ravel/config.yml` is still read when no
+TOML file exists.
 
 ## Quick start
 
@@ -213,12 +220,12 @@ ravel and requires the same bytes for every merge prompt and every wake view.
 ### Keeping it up to date
 
 raveld writes every soul's memory itself, on the subscription you already
-have. Turn it on with one block in `config.yml`:
+have. Turn it on with one table in the config file:
 
-```yaml
-memory:
-  writer: claude-code        # the harness whose command line writes the memory
-  model: claude-haiku-5-5    # optional; this is the default
+```toml
+[memory]
+writer = "claude-code"        # the harness whose command line writes the memory
+model = "claude-haiku-5-5"    # optional; this is the default
 ```
 
 Without `memory:`, raveld calls no model and only shows the memory that is
@@ -271,7 +278,7 @@ named in the config and refuse with what each one still needs
 **What the reader is shown:**
 
 - Only the soul's own life: what the soul said, what its human said
-  (labelled by name, from `human:` in config.yml), and messages from other
+  (labelled by name, from `human` in the config), and messages from other
   agents (labelled by sender).
 - What the soul did is shown beside what it said: each tool call as one
   line, with how it came out, for example
@@ -286,7 +293,7 @@ named in the config and refuse with what each one still needs
   slash commands, system reminders and the like.
 - A message another soul typed in through herdr is recognised from the
   sender's side: the sender's own transcript holds the `herdr agent prompt`
-  that sent it. The senders are the other souls in `config.yml`.
+  that sent it. The senders are the other souls raveld serves.
 
 **`ravel optmem check`** tests a soul's optmem end to end, and exits 1 on any
 failure:
@@ -320,8 +327,12 @@ failure:
                                           <conversation>--spectral-spo graph per
                                           conversation `ravel topology` measured
 
-~/.config/ravel/config.yml                daemon config: port, interval, souls, the human's name
+~/.config/ravel/config.toml               daemon config: port, interval, souls, the human's name, memory
 ~/.config/ravel/raveld.log                log output from detached daemon (capped at 100 MB)
+
+with Subtexture set up, instead:
+~/.config/subtexture/ravel/config.toml    daemon config (souls come from ../stores.toml)
+~/.local/state/subtexture/logs/raveld.log log output
 ```
 
 A soul is named by its squad and its username, `squad/username`, read from

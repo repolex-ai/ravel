@@ -1,0 +1,46 @@
+# raveld, the ravel daemon. One per machine; this file is its whole
+# configuration.
+#
+# Where it goes:
+#   with Subtexture set up:  ~/.config/subtexture/ravel/config.toml
+#   ravel on its own:        ~/.config/ravel/config.toml
+# An earlier ~/.config/ravel/config.yml with the same keys is still read when
+# no TOML file exists.
+#
+# No file at all means no souls: raveld starts, and `ravel` says so by name.
+# After editing this file, apply changes with `ravel daemon restart`.
+
+# With Subtexture set up, leave this out: the port is `[ports] ravel` in
+# ~/.config/subtexture/config.toml.
+port = 7881
+
+# How often raveld looks for new or grown transcripts. A pass over an
+# unchanged soul costs about a second, so this can be short.
+interval_secs = 30
+
+# The soul repositories (home-relative `~/` or absolute). raveld keeps each
+# soul's transcript mirror, memory logs and store at <repo>/.ravel/_ignore/.
+#
+# With Subtexture set up, leave this out too: the souls are the soul repos
+# in ~/.config/subtexture/stores.toml, the one registry every daemon reads.
+souls = [
+  "~/repos/squad/juniper",
+  "~/repos/squad/sorrel",
+]
+
+# The human these souls work with, by name: how the memory labels the human's
+# turns. Optional; "human" otherwise.
+# human = "Sam"
+
+# Who keeps every soul's optmem (`ravel biography`) up to date. Optional:
+# without this table raveld calls no model, and only shows the memory that is
+# there.
+#
+# The writer is a harness's own command line, run on the subscription you are
+# already logged in with; no API key. Built: claude-code. Named, not built
+# yet: codex, gemini, antigravity, hermes (each refuses with what it needs).
+# [memory]
+# writer = "claude-code"
+# model = "claude-haiku-5-5"   # optional; the writer's default
+# reword = "off"               # rewrite merges left in an older wording: "on",
+#                              # "off", or a list of soul names (repo folder names)
