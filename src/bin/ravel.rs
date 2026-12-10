@@ -131,9 +131,9 @@ const OPTMEM_IS: &str = "optmem: ravel's adaptation of OptMem, the memory archit
 /// `--gliner` is taken only as the last word of `topology`.
 fn has_unknown_flag(args: &[&str]) -> bool {
     let allowed_last = matches!(args, ["topology", .., "--gliner"]);
-    args.iter().enumerate().any(|(i, x)| {
-        x.starts_with('-') && !(allowed_last && i == args.len() - 1)
-    })
+    args.iter()
+        .enumerate()
+        .any(|(i, x)| x.starts_with('-') && !(allowed_last && i == args.len() - 1))
 }
 
 fn main() -> Result<()> {
@@ -1214,8 +1214,12 @@ mod tests {
     }
     #[test]
     fn topology_takes_gliner_and_nothing_else_takes_a_flag() {
-        assert!(!super::has_unknown_flag(&["topology", "latest", "--gliner"]));
-        assert!(!super::has_unknown_flag(&["topology", "mysoul", "latest", "--gliner"]));
+        assert!(!super::has_unknown_flag(&[
+            "topology", "latest", "--gliner"
+        ]));
+        assert!(!super::has_unknown_flag(&[
+            "topology", "mysoul", "latest", "--gliner"
+        ]));
         assert!(super::has_unknown_flag(&["topology", "--gliner", "latest"]));
         assert!(super::has_unknown_flag(&["topology", "latest", "--other"]));
         assert!(super::has_unknown_flag(&["optmem", "--help"]));
