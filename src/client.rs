@@ -44,6 +44,43 @@ pub fn session_token() -> Option<String> {
     (t.split('.').count() == 3 && !t.contains(char::is_whitespace)).then_some(t)
 }
 
+/// raveld's own token as a service, for the calls it makes to other daemons
+/// (Iris, for GLiNER2): what `git lex identity token --service raveld`
+/// prints, under the grant the machine's owner gave raveld. Kept ten
+/// minutes; `fresh` asks again, for a call that was refused with 401. None
+/// when no grant exists: the call is then sent without one, which a daemon in
+/// permissive mode accepts and one in enforced mode refuses by name.
+pub fn service_token(fresh: bool) -> Option<String> {
+    static HELD: std::sync::Mutex<Option<(std::time::Instant, String)>> =
+        std::sync::Mutex::new(None);
+    const KEEP: Duration = Duration::from_secs(600);
+    if !fresh {
+        if let Ok(h) = HELD.lock() {
+            if let Some((at, t)) = h.as_ref() {
+                if at.elapsed() < KEEP {
+                    return Some(t.clone());
+                }
+            }
+        }
+    }
+    let out = std::process::Command::new("git")
+        .args(["lex", "identity", "token", "--service", "raveld"])
+        .stderr(std::process::Stdio::null())
+        .output()
+        .ok()?;
+    if !out.status.success() {
+        return None;
+    }
+    let t = String::from_utf8_lossy(&out.stdout).trim().to_string();
+    if t.split('.').count() != 3 || t.contains(char::is_whitespace) {
+        return None;
+    }
+    if let Ok(mut h) = HELD.lock() {
+        *h = Some((std::time::Instant::now(), t.clone()));
+    }
+    Some(t)
+}
+
 impl Client {
     pub fn new(cfg: &DaemonConfig) -> Self {
         Self {
