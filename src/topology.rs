@@ -777,16 +777,29 @@ pub fn extract_with_model(url: &str, turns: &[TurnText]) -> Result<Vec<Extracted
             .iter()
             .map(|t| mask_preserving_offsets(&t.text))
             .collect();
-        let response = client
-            .post(url)
-            .header("content-type", "application/json")
-            .body(format!(
-                "{{\"texts\":{},\"schemas\":{schemas},\"threshold\":{MODEL_THRESHOLD},\
-                 \"include_spans\":true,\"include_confidence\":true,\"chunk_size\":384,\"chunk_overlap\":64}}",
-                serde_json::to_string(&texts)?
-            ))
+        let body = format!(
+            "{{\"texts\":{},\"schemas\":{schemas},\"threshold\":{MODEL_THRESHOLD},\
+             \"include_spans\":true,\"include_confidence\":true,\"chunk_size\":384,\"chunk_overlap\":64}}",
+            serde_json::to_string(&texts)?
+        );
+        // raveld's service token goes with the call; a 401 gets one fresh
+        // token and one more try.
+        let send = |fresh: bool| {
+            let req = client
+                .post(url)
+                .header("content-type", "application/json")
+                .body(body.clone());
+            match crate::client::service_token(fresh) {
+                Some(t) => req.bearer_auth(t),
+                None => req,
+            }
             .send()
-            .map_err(|e| anyhow!("Iris did not answer at {url}: {e}"))?;
+            .map_err(|e| anyhow!("Iris did not answer at {url}: {e}"))
+        };
+        let mut response = send(false)?;
+        if response.status() == reqwest::StatusCode::UNAUTHORIZED {
+            response = send(true)?;
+        }
         let status = response.status();
         let body: Value = response
             .json()
