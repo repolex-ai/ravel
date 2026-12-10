@@ -124,7 +124,8 @@ fn identity_status(d: &Daemon) -> Value {
         "squaddies_with_a_key": s.squaddies_with_a_key,
         "error": s.error,
         "machine_owner_recorded": matches!(d.keys.owner(), Ok(Some(_))),
-        "reads_need_a_token": super::gate::READS_NEED_A_TOKEN,
+        "auth_mode": d.auth_mode().as_str(),
+        "reads_need_a_token": d.auth_mode().is_enforced(),
     })
 }
 
@@ -169,7 +170,23 @@ async fn health(State(d): State<Shared>) -> Json<Value> {
     }))
 }
 
-async fn souls(State(d): State<Shared>) -> Json<Value> {
+async fn souls(State(d): State<Shared>, headers: axum::http::HeaderMap) -> Json<Value> {
+    // Enforced, a row says where a store is on disk and how its passes went
+    // only to that store's soul or the machine's owner. A header that is
+    // not a good token names nobody here; the list itself stays open.
+    let enforced = d.auth_mode().is_enforced();
+    let authorization = headers
+        .get(axum::http::header::AUTHORIZATION)
+        .map(|v| v.to_str().unwrap_or("\u{0}"));
+    let caller = d
+        .keys
+        .identify(authorization, super::gate::now())
+        .ok()
+        .flatten();
+    let is_owner = match (&caller, d.keys.owner()) {
+        (Some(c), Ok(Some(o))) => o.matches(c),
+        _ => false,
+    };
     let rows: Vec<Value> = d
         .souls
         .iter()
@@ -186,6 +203,23 @@ async fn souls(State(d): State<Shared>) -> Json<Value> {
                 ),
                 Err(e) => (None, None, None, Some(format!("{e:#}"))),
             };
+            let theirs = caller.as_ref().is_some_and(|c| {
+                tessera::StoreIdentity::new(
+                    org.as_deref().unwrap_or(""),
+                    store.as_deref().unwrap_or(""),
+                )
+                .with_genesis(Some(s.genesis.as_str()))
+                .matches_caller(c)
+            });
+            if enforced && !is_owner && !theirs {
+                return json!({
+                    "org": org,
+                    "store": store,
+                    "base": base,
+                    "as_of": { "last_sync": st.last_sync, "passes": st.passes },
+                    "graphs": [],
+                });
+            }
             let folder = s.path.display().to_string();
             json!({
                 // The five fields every daemon's store list carries. org and
@@ -197,6 +231,10 @@ async fn souls(State(d): State<Shared>) -> Json<Value> {
                 "base": base,
                 "folder": folder,
                 "as_of": { "last_sync": st.last_sync, "passes": st.passes },
+                // No graph is listed: every graph in a ravel store is
+                // private to its soul, which is what an empty list means to
+                // the stack's access check.
+                "graphs": [],
                 // The old name of folder, still read by one running page;
                 // it goes when that page reads folder.
                 "path": folder,
@@ -1218,8 +1256,13 @@ mod tests {
     use super::*;
     use crate::daemon::config::DaemonConfig;
 
-    /// A raveld with no souls and an empty key list, on a port of its own.
+    /// A raveld with no souls and an empty key list, on a port of its own,
+    /// enforcing: the mode never comes from the machine the test runs on.
     async fn stand_up() -> String {
+        stand_up_in(tessera::AuthMode::Enforced).await
+    }
+
+    async fn stand_up_in(mode: tessera::AuthMode) -> String {
         let dir = std::env::temp_dir().join(format!("ravel-gate-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::write(dir.join("jwks.json"), r#"{"keys":[]}"#).unwrap();
@@ -1236,6 +1279,7 @@ mod tests {
         };
         let mut d = Daemon::open(cfg).unwrap();
         d.keys = tessera::HostKeys::new(dir.join("jwks.json"));
+        d.auth_fixed = Some(mode);
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let addr = listener.local_addr().unwrap();
         tokio::spawn(async move { axum::serve(listener, router(Arc::new(d))).await.unwrap() });
@@ -1270,12 +1314,11 @@ mod tests {
             status(c.post(format!("{base}/ravel/7r1pl3f0rc3/nobody/sync"))).await,
             (401, true)
         );
-        // No token on a read passes the gate for now; no such soul, so 404.
+        // Enforced, a read with no token is asked for one before anything
+        // is said about which souls exist.
         assert_eq!(
-            status(c.get(format!("{base}/ravel/7r1pl3f0rc3/nobody/stats")))
-                .await
-                .0,
-            404
+            status(c.get(format!("{base}/ravel/7r1pl3f0rc3/nobody/stats"))).await,
+            (401, true)
         );
         // A token that is sent and is not good is refused, reads included.
         let bad = c
@@ -1295,7 +1338,8 @@ mod tests {
             .json()
             .await
             .unwrap();
-        assert_eq!(h["identity"]["reads_need_a_token"], false);
+        assert_eq!(h["identity"]["auth_mode"], "enforced");
+        assert_eq!(h["identity"]["reads_need_a_token"], true);
         assert_eq!(h["identity"]["squaddies_with_a_key"], 0);
     }
 
@@ -1321,7 +1365,7 @@ mod tests {
 
     #[tokio::test]
     async fn sparql_by_get_reaches_the_same_handler() {
-        let base = stand_up().await;
+        let base = stand_up_in(tessera::AuthMode::Permissive).await;
         let c = reqwest::Client::new();
         // No such soul: the GET is routed and answers 404, not 405.
         let r = c
