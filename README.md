@@ -101,6 +101,11 @@ ravel daemon restart           # after editing the config
 ravel daemon stop
 ravel daemon start             # leaves a running raveld alone
 ravel daemon run               # in this terminal, for debugging
+
+# 8. Every harness ravel knows of as a place conversations are kept:
+#    whether ravel reads it, whether this machine has it, and its format.
+#    Facts not yet checked against real files say so.
+ravel harnesses
 ```
 
 The same verbs work as `raveld <verb>`. Day to day nobody types them: any

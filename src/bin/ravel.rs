@@ -32,6 +32,10 @@ USAGE:
   ravel souls
       Every soul this machine's raveld serves, with its id and folder.
 
+  ravel harnesses
+      Every harness ravel knows of as a place conversations are kept:
+      whether ravel reads it, and whether this machine has it.
+
   ravel daemon run | start | stop | restart | status [--json]
       raveld itself. run stays in this terminal; start and restart detach
       and return once it answers; start leaves a running raveld alone.
@@ -140,6 +144,29 @@ fn has_unknown_flag(args: &[&str]) -> bool {
         .any(|(i, x)| x.starts_with('-') && !(allowed_last && i == args.len() - 1))
 }
 
+/// `ravel harnesses`: see the help.
+fn harnesses() -> Result<()> {
+    let home = std::path::PathBuf::from(
+        std::env::var_os("HOME").ok_or_else(|| anyhow::anyhow!("HOME is not set"))?,
+    );
+    for s in ravel::harness::KNOWN {
+        let here = match s.found_in(&home) {
+            Some(p) => format!("on this machine at {}", p.display()),
+            None if s.places.is_empty() => "nothing kept on disk".to_string(),
+            None => "not on this machine".to_string(),
+        };
+        let checked = if s.checked {
+            ""
+        } else {
+            " (reported, unchecked)"
+        };
+        println!("{}  {}  {}", s.name, s.reads.word(), here);
+        println!("    form{checked}: {}", s.form);
+        println!("    folder: {}", s.folder);
+    }
+    Ok(())
+}
+
 fn main() -> Result<()> {
     let mut args: Vec<String> = std::env::args().skip(1).collect();
     // `--json` is the one flag, and only `query` and `sparql` take it
@@ -159,6 +186,8 @@ fn main() -> Result<()> {
             print!("{}", help());
             return Ok(());
         }
+        // Reads only the home folder, so it needs no raveld.
+        ["harnesses"] => return harnesses(),
         // The daemon's lifecycle, handed to raveld as it stands: `stop` must
         // not start one first, so this comes before the client is made.
         ["daemon", verb @ ("run" | "start" | "stop" | "restart" | "status"), rest @ ..]
