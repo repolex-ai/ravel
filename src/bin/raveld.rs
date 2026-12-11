@@ -238,7 +238,7 @@ fn status() -> Result<()> {
                     println!(
                         "  {}  {}  last pass {}  {}",
                         s["store"].as_str().unwrap_or("(no username yet)"),
-                        s["path"].as_str().unwrap_or("?"),
+                        s["folder"].as_str().unwrap_or("?"),
                         s["last_sync"].as_str().unwrap_or("never"),
                         match s["last_error"].as_str() {
                             Some(e) => format!("ERROR: {e}"),
