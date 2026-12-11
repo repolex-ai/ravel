@@ -2024,7 +2024,7 @@ pub fn diagnose(repo: &Path, sessions_src: Option<&Path>) -> Result<Vec<DiagFind
         push(
             true,
             "kit: git-lex-kit-ravel NOT in .lex/repo.yml — the pocket layout and its gitignore come from the kit \
-             (`git lex kit-add repolex-ai/git-lex-kit-ravel`, then kit-update)"
+             (`git lex kit-add subtexture-org/git-lex-kit-ravel`, then kit-update)"
                 .into(),
         );
     }

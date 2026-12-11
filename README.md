@@ -22,20 +22,20 @@ Two programs, one crate:
 - `ravel` — the command line. A client of `raveld`, and it starts `raveld`
   when none is running. It never opens a store itself.
 
-ravel is a sibling of [git-lex](https://github.com/repolex-ai/git-lex) and
-[pan](https://github.com/repolex-ai/pan) in the Subtexture stack, and follows
+ravel is a sibling of [git-lex](https://github.com/subtexture-org/git-lex) and
+[pan](https://github.com/subtexture-org/pan) in the Subtexture stack, and follows
 pan's shape.
 
 ## Installation
 
 ```sh
-git clone https://github.com/repolex-ai/ravel.git
+git clone https://github.com/subtexture-org/ravel.git
 cd ravel && cargo install --path . --locked     # installs raveld and ravel
 ```
 
 Then tell it which souls to look after. A soul is a git repository whose
 `.lex/repo.yml` names it with two keys, `squad` and `username`
-([git-lex](https://github.com/repolex-ai/git-lex) writes that file; by hand,
+([git-lex](https://github.com/subtexture-org/git-lex) writes that file; by hand,
 two lines are enough):
 
 ```yaml
@@ -393,7 +393,7 @@ namespace in stored data and bridges to the base with `owl:equivalentProperty`;
 nothing in ravel refers to git-lex's vocabulary.
 
 Of `ravel.ttl`: the copy shipped in
-[git-lex-kit-ravel](https://github.com/repolex-ai/git-lex-kit-ravel) must be
+[git-lex-kit-ravel](https://github.com/subtexture-org/git-lex-kit-ravel) must be
 byte-identical; CI checks it on every push, along with the seven graph-only
 properties the kit checker would otherwise call errors.
 

@@ -122,7 +122,7 @@ jobs:
       - run: pip install rdflib
 
       - name: fetch check-kit-ontology.py from git-lex-kit-base
-        run: curl -sfL https://raw.githubusercontent.com/repolex-ai/git-lex-kit-base/main/reference/check-kit-ontology.py -o /tmp/check-kit-ontology.py
+        run: curl -sfL https://raw.githubusercontent.com/subtexture-org/git-lex-kit-base/main/reference/check-kit-ontology.py -o /tmp/check-kit-ontology.py
 
       # The checker calls a property with no rdfs:domain an error, because in a
       # normal kit ontology every property lands on a Thing and needs a shape
@@ -175,7 +175,7 @@ jobs:
       # this is what says it was skipped.
       - name: compare with git-lex-kit-ravel main
         run: |
-          curl -sfL https://raw.githubusercontent.com/repolex-ai/git-lex-kit-ravel/main/ontology/ravel/ravel.ttl -o /tmp/kit-ravel.ttl
+          curl -sfL https://raw.githubusercontent.com/subtexture-org/git-lex-kit-ravel/main/ontology/ravel/ravel.ttl -o /tmp/kit-ravel.ttl
           if ! cmp -s ontology/ravel/ravel.ttl /tmp/kit-ravel.ttl; then
             echo "::error::ontology/ravel/ravel.ttl differs from git-lex-kit-ravel on main."
             echo "::error::Copy it to git-lex-kit-ravel/ontology/ravel/ravel.ttl, commit and push there."
