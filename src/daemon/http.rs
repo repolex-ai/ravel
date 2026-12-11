@@ -1,7 +1,7 @@
 //! raveld's HTTP surface, on 127.0.0.1 only. `ravel` is its client.
 //!
 //!   GET  /ravel/health                      the daemon: version, uptime, souls, config problems
-//!   GET  /ravel/stores                       every soul: id, path, last pass, last numbers
+//!   GET  /ravel/stores                       every soul: org, store, folder, last pass, last numbers
 //!   POST /ravel/sync                        a pass over every soul, now
 //!   POST /ravel/{org}/{store}/sync             a pass over one soul, now
 //!   GET  /ravel/{org}/{store}/health           the read-only diagnostic (findings + attention flag)
@@ -237,9 +237,6 @@ async fn souls(State(d): State<Shared>, headers: axum::http::HeaderMap) -> Json<
                 // private to its soul, which is what an empty list means to
                 // the stack's access check.
                 "graphs": [],
-                // The old name of folder, still read by one running page;
-                // it goes when that page reads folder.
-                "path": folder,
                 "names_error": names_error,
                 "last_sync": st.last_sync,
                 "last_error": st.last_error,
