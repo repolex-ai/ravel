@@ -174,7 +174,10 @@ pub fn log_path() -> PathBuf {
 /// A registered repo that is a soul: it carries the soul kit or a `SOUL.md`.
 /// The registry lists every git-lex repo; ravel keeps conversations for souls.
 fn is_soul(repo: &Path) -> bool {
-    repo.join(".lex/kit/repolex-ai/git-lex-kit-soul").is_dir() || repo.join("SOUL.md").is_file()
+    repo.join(".lex/kit/subtexture-org/git-lex-kit-soul")
+        .is_dir()
+        || repo.join(".lex/kit/repolex-ai/git-lex-kit-soul").is_dir()
+        || repo.join("SOUL.md").is_file()
 }
 
 /// The soul repos in the registry at `file`, in file order.
@@ -451,7 +454,7 @@ mod tests {
         let sub = home.join(".config/subtexture");
         std::fs::create_dir_all(sub.join("ravel")).unwrap();
         let repos = home.join("repos");
-        std::fs::create_dir_all(repos.join("juniper/.lex/kit/repolex-ai/git-lex-kit-soul"))
+        std::fs::create_dir_all(repos.join("juniper/.lex/kit/subtexture-org/git-lex-kit-soul"))
             .unwrap();
         std::fs::create_dir_all(repos.join("sorrel")).unwrap();
         std::fs::write(repos.join("sorrel/SOUL.md"), "# sorrel\n").unwrap();
@@ -484,6 +487,29 @@ mod tests {
             Some(7999)
         );
         std::fs::remove_dir_all(&home).unwrap();
+    }
+
+    #[test]
+    fn soul_kit_is_recognized_under_current_and_legacy_orgs() {
+        let dir = std::env::temp_dir().join(format!("ravel-cfg-soul-orgs-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let current = dir.join("current-kit");
+        let legacy = dir.join("legacy-kit");
+        let plain_soul = dir.join("plain-soul");
+        let plain_code = dir.join("plain-code");
+
+        std::fs::create_dir_all(current.join(".lex/kit/subtexture-org/git-lex-kit-soul")).unwrap();
+        std::fs::create_dir_all(legacy.join(".lex/kit/repolex-ai/git-lex-kit-soul")).unwrap();
+        std::fs::create_dir_all(&plain_soul).unwrap();
+        std::fs::write(plain_soul.join("SOUL.md"), "# soul\n").unwrap();
+        std::fs::create_dir_all(&plain_code).unwrap();
+
+        assert!(is_soul(&current));
+        assert!(is_soul(&legacy));
+        assert!(is_soul(&plain_soul));
+        assert!(!is_soul(&plain_code));
+
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]
