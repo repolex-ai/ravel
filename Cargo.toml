@@ -41,9 +41,9 @@ serde_yaml = "0.9"
 toml = "0.8"
 # Outside queries are prepared by the stack's shared crate (m4xx's) before
 # the store sees them: ontology rewriting now, short addresses at the cutover.
-calamus = { git = "https://github.com/subtexture-org/calamus", rev = "3d94fd0cb1497eb7c4122df5b9a45af24f5501ec", features = ["turtle"] }
+calamus = { git = "https://github.com/subtexture-org/calamus", tag = "v0.2.0", features = ["turtle"] }
 # Who is asking, and whether they may: the stack's shared crate (tr1pl3x's).
-tessera = { git = "https://github.com/subtexture-org/tessera", rev = "b3d83914aa6b138a94a6b5d145eaed670c862125" }
+tessera = { git = "https://github.com/subtexture-org/tessera", tag = "v0.2.0" }
 # The parsed-query type calamus and oxigraph share; oxigraph picks the 0.4.x.
 spargebra = { version = "0.4.6", features = ["sparql-12"] }
 # The spectral-spo extractor: patterns for finding mentions, and the

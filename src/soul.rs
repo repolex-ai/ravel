@@ -5,9 +5,9 @@
 //! graphs are never mixed in one store.
 //!
 //! Every address in a store starts with that soul's root,
-//! `https://repolex.ai/{squad}/{user}/`, the same root git-lex gives it
+//! `https://subtexture.org/{squad}/{user}/`, the same root git-lex gives it
 //! (per goodlux). [`crate::names::Names`] builds every one of them. Older
-//! stores use the root all souls shared, `https://repolex.ai/ravel/…`, or an
+//! stores use the root all souls shared, `https://subtexture.org/ravel/…`, or an
 //! opaque `urn:soul:<genesis>:…`; [`crate::readdress`] moves a store off the
 //! former.
 //!

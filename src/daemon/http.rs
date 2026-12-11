@@ -470,7 +470,7 @@ async fn memory_open(
         for t in &m.turns {
             let turn = names.turn(t);
             let q = format!(
-                "SELECT ?ts ?role ?text WHERE {{ GRAPH ?g {{ <{turn}> <https://repolex.ai/ontology/ravel/timestamp> ?ts ; <https://repolex.ai/ontology/ravel/role> ?role . OPTIONAL {{ <{turn}> <https://repolex.ai/ontology/ravel/text> ?text }} }} }} LIMIT 1"
+                "SELECT ?ts ?role ?text WHERE {{ GRAPH ?g {{ <{turn}> <https://subtexture.org/ontology/ravel/timestamp> ?ts ; <https://subtexture.org/ontology/ravel/role> ?role . OPTIONAL {{ <{turn}> <https://subtexture.org/ontology/ravel/text> ?text }} }} }} LIMIT 1"
             );
             let row = graph::query_rows(&store, &q)?.into_iter().next().unwrap_or_default();
             turns.push(json!({

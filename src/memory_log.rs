@@ -450,7 +450,7 @@ pub fn project_nt(
     let dt = |s: &str| format!("{}^^<http://www.w3.org/2001/XMLSchema#dateTime>", lit(s));
     let int = |n: usize| format!("\"{n}\"^^<http://www.w3.org/2001/XMLSchema#integer>");
     let ty = "<http://www.w3.org/1999/02/22-rdf-syntax-ns#type>";
-    let related = "<https://repolex.ai/ontology/ravel/relatedToId>";
+    let related = "<https://subtexture.org/ontology/ravel/relatedToId>";
     let node_iri = |(lo, hi): Block| {
         if hi - lo == 1 {
             iri(&memories[lo].id)
@@ -758,10 +758,10 @@ mod tests {
             s.insert(memory::block_id(b), sum(b, "x"));
         }
         let nt = project_nt(&crate::names::Names::bare(), &ms, &s);
-        let rel = "<https://repolex.ai/ontology/ravel/relatedToId>";
-        let m = |id: &str| format!("<https://repolex.ai/ravel/Memory/{id}>");
+        let rel = "<https://subtexture.org/ontology/ravel/relatedToId>";
+        let m = |id: &str| format!("<https://subtexture.org/ravel/Memory/{id}>");
         assert!(nt.contains(&format!(
-            "{} {rel} <https://repolex.ai/ravel/Turn/t0> .",
+            "{} {rel} <https://subtexture.org/ravel/Turn/t0> .",
             m("m0")
         )));
         assert!(nt.contains(&format!("{} {rel} {} .", m("0-1"), m("m0"))));
@@ -813,7 +813,7 @@ mod tests {
             ]
         );
         for t in terms {
-            let q = format!("ASK {{ <https://repolex.ai/ontology/subtexture/{t}> a ?k }}");
+            let q = format!("ASK {{ <https://subtexture.org/ontology/subtexture/{t}> a ?k }}");
             let ok = matches!(
                 oxigraph::sparql::SparqlEvaluator::new()
                     .parse_query(&q)

@@ -1,7 +1,7 @@
 //! Project generic `Event`s into an oxigraph Store as RDF 1.2.
 //!
 //! Subject URNs are partition-scoped: `<partition><event_id>` where the adapter
-//! supplies `partition` (for the soul adapter, `https://repolex.ai/ravel/Turn/`,
+//! supplies `partition` (for the soul adapter, `https://subtexture.org/ravel/Turn/`,
 //! carrying no soul identity — soul scoping is the store). The engine
 //! treats `partition` as an opaque prefix — it does not know it means "soul".
 
