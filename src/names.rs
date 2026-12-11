@@ -1,27 +1,27 @@
 //! Every address ravel stores, in one place.
 //!
-//! An address starts with the store's root, `https://repolex.ai/{squad}/{user}/`,
+//! An address starts with the store's root, `https://subtexture.org/{squad}/{user}/`,
 //! the same root git-lex gives that soul (per goodlux; named-graph spec
 //! section 12.1). ravel's own things sit under
 //! `ravel/` below it:
 //!
-//!   `https://repolex.ai/7r1pl3f0rc3/spacegoat/ravel/Turn/<event id>`
-//!   `https://repolex.ai/7r1pl3f0rc3/spacegoat/ravel/NamedGraph/<transcript id>`
+//!   `https://subtexture.org/7r1pl3f0rc3/spacegoat/ravel/Turn/<event id>`
+//!   `https://subtexture.org/7r1pl3f0rc3/spacegoat/ravel/NamedGraph/<transcript id>`
 //!
 //! `squad` and `username` are read from the soul's `.lex/repo.yml`, which
 //! git-lex writes. A repo that has neither gets the bare root
-//! `https://repolex.ai/`, exactly as gitlexd reports it; a repo with one and
+//! `https://subtexture.org/`, exactly as gitlexd reports it; a repo with one and
 //! not the other is refused, because half a root is a wrong address.
 //!
 //! Vocabulary is not here: classes and properties stay under
-//! `https://repolex.ai/ontology/ravel/` ([`crate::RAVEL_NS`]) for every soul.
+//! `https://subtexture.org/ontology/ravel/` ([`crate::RAVEL_NS`]) for every soul.
 
 use anyhow::{anyhow, bail, Result};
 use std::path::Path;
 
 /// Where every address began before the root carried a squad and a user.
 /// Also the root of a repo that has no squad and no username.
-pub const BARE_ROOT: &str = "https://repolex.ai/";
+pub const BARE_ROOT: &str = "https://subtexture.org/";
 
 /// The memory graph's id.
 pub const MEMORY_GRAPH: &str = "optmem";
@@ -121,7 +121,7 @@ impl Names {
         }
     }
 
-    /// `https://repolex.ai/{squad}/{user}/`: what an outside query is parsed
+    /// `https://subtexture.org/{squad}/{user}/`: what an outside query is parsed
     /// against, and what `GET /souls` reports.
     pub fn root(&self) -> &str {
         &self.root
@@ -189,18 +189,18 @@ mod tests {
     #[test]
     fn a_soul_with_a_squad_and_a_username_gets_the_ruled_addresses() {
         let n = Names::new("7r1pl3f0rc3", "spacegoat").unwrap();
-        assert_eq!(n.root(), "https://repolex.ai/7r1pl3f0rc3/spacegoat/");
+        assert_eq!(n.root(), "https://subtexture.org/7r1pl3f0rc3/spacegoat/");
         assert_eq!(
             n.turn("abc"),
-            "https://repolex.ai/7r1pl3f0rc3/spacegoat/ravel/Turn/abc"
+            "https://subtexture.org/7r1pl3f0rc3/spacegoat/ravel/Turn/abc"
         );
         assert_eq!(
             n.memory_graph(),
-            "https://repolex.ai/7r1pl3f0rc3/spacegoat/ravel/NamedGraph/optmem"
+            "https://subtexture.org/7r1pl3f0rc3/spacegoat/ravel/NamedGraph/optmem"
         );
         assert_eq!(
             n.owner().as_deref(),
-            Some("https://repolex.ai/7r1pl3f0rc3/spacegoat/soul/Soul/spacegoat")
+            Some("https://subtexture.org/7r1pl3f0rc3/spacegoat/soul/Soul/spacegoat")
         );
         // Vocabulary and data never share a prefix.
         assert!(!n.base().starts_with(crate::RAVEL_NS));
@@ -208,7 +208,8 @@ mod tests {
 
     #[test]
     fn the_machine_owner_is_the_last_part_of_the_owner_address() {
-        let j = r#"{"owner":"https://repolex.ai/7r1pl3f0rc3/goodlux/soul/Soul/goodlux","since":1}"#;
+        let j =
+            r#"{"owner":"https://subtexture.org/7r1pl3f0rc3/goodlux/soul/Soul/goodlux","since":1}"#;
         assert_eq!(owner_username(j).as_deref(), Some("goodlux"));
         assert_eq!(
             owner_username(r#"{"owner":"https://x/Soul/Not-Plain"}"#),
@@ -220,7 +221,7 @@ mod tests {
     #[test]
     fn a_repo_with_neither_keeps_the_addresses_it_always_had() {
         let n = Names::bare();
-        assert_eq!(n.turn("abc"), "https://repolex.ai/ravel/Turn/abc");
+        assert_eq!(n.turn("abc"), "https://subtexture.org/ravel/Turn/abc");
         assert_eq!(n.owner(), None);
     }
 
@@ -233,7 +234,7 @@ mod tests {
         std::fs::write(&yml, "name: X\nsquad: 7r1pl3f0rc3\nusername: \"m4xx\"\n").unwrap();
         assert_eq!(
             Names::for_soul(&dir).unwrap().root(),
-            "https://repolex.ai/7r1pl3f0rc3/m4xx/"
+            "https://subtexture.org/7r1pl3f0rc3/m4xx/"
         );
 
         std::fs::write(&yml, "name: X\n").unwrap();

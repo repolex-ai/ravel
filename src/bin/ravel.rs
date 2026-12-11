@@ -1116,7 +1116,7 @@ fn query_help() -> Result<String> {
     };
     let mut out = String::from(
         "ravel sparql help: what the transcript graph holds, and how to ask it.\n\n\
-         VOCABULARY (from ravel's ontology; prefix ravel: <https://repolex.ai/ontology/ravel/>)\n",
+         VOCABULARY (from ravel's ontology; prefix ravel: <https://subtexture.org/ontology/ravel/>)\n",
     );
     let classes: Vec<&String> = terms
         .iter()
@@ -1165,14 +1165,14 @@ WHERE THINGS ARE STORED (each soul has its own store; `ravel sparql <soul> ...`)
     inside FILTER is compared as written and matches nothing; ravel prints
     a note when a query has one.
   - Every address starts with the soul's own root,
-    https://repolex.ai/<squad>/<username>/ (`ravel souls` prints it), and
+    https://subtexture.org/<squad>/<username>/ (`ravel souls` prints it), and
     ravel's things sit under ravel/<Class>/<id> below it, for example
-    https://repolex.ai/7r1pl3f0rc3/spacegoat/ravel/Turn/<event id>.
+    https://subtexture.org/7r1pl3f0rc3/spacegoat/ravel/Turn/<event id>.
   - A short address is read against that root, so <ravel/Turn/<event id>>
     and GRAPH <ravel/NamedGraph/optmem> work on any soul as written.
   - optmem is the graph <ravel/NamedGraph/optmem>. A note (memoryLevel 0)
     links to each turn it was written from, and a merge to its two halves,
-    with <https://repolex.ai/ontology/ravel/relatedToId>.
+    with <https://subtexture.org/ontology/ravel/relatedToId>.
   - Each graph is described in the store's unnamed graph: its class
     (ravel:TranscriptGraph or ravel:MemoryGraph), ravel:owner and
     ravel:visibility. `SELECT ?g WHERE { ?g a subtexture:NamedGraph }`
@@ -1180,7 +1180,7 @@ WHERE THINGS ARE STORED (each soul has its own store; `ravel sparql <soul> ...`)
 
 THREE QUERIES THAT WORK AS WRITTEN
   Who wrote this soul's turns, and how often:
-    PREFIX ravel: <https://repolex.ai/ontology/ravel/>
+    PREFIX ravel: <https://subtexture.org/ontology/ravel/>
     SELECT ?author (COUNT(?t) AS ?turns)
     WHERE { ?t a ravel:Turn ; ravel:author ?author }
     GROUP BY ?author ORDER BY DESC(?turns)
@@ -1189,7 +1189,7 @@ THREE QUERIES THAT WORK AS WRITTEN
   FILTER(?author = "s3lk13" || STRSTARTS(?author, "s3lk13-on-")).)
 
   One day's turns, in order:
-    PREFIX ravel: <https://repolex.ai/ontology/ravel/>
+    PREFIX ravel: <https://subtexture.org/ontology/ravel/>
     SELECT ?ts ?role (SUBSTR(?text, 1, 80) AS ?start)
     WHERE { GRAPH ?g { ?t a ravel:Turn ; ravel:timestamp ?ts ;
                          ravel:role ?role ; ravel:text ?text .
@@ -1197,7 +1197,7 @@ THREE QUERIES THAT WORK AS WRITTEN
     ORDER BY ?ts LIMIT 50
 
   An optmem note, with the turns it was written from (note #12):
-    PREFIX ravel: <https://repolex.ai/ontology/ravel/>
+    PREFIX ravel: <https://subtexture.org/ontology/ravel/>
     SELECT ?note ?ts (SUBSTR(?said, 1, 80) AS ?start) WHERE {
       GRAPH <ravel/NamedGraph/optmem> {
         ?m ravel:memoryLevel 0 ; ravel:logStart 12 ;

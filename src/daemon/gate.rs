@@ -208,7 +208,7 @@ mod tests {
 
     fn caller(genesis: &str) -> Caller {
         Caller {
-            subject: format!("https://repolex.ai/soul/Soul/{genesis}"),
+            subject: format!("https://subtexture.org/soul/Soul/{genesis}"),
             genesis: genesis.into(),
             username: None,
             squad: None,
@@ -236,7 +236,7 @@ mod tests {
 
     fn owner() -> Owner {
         Owner {
-            owner: format!("https://repolex.ai/soul/Soul/{BOSS}"),
+            owner: format!("https://subtexture.org/soul/Soul/{BOSS}"),
             genesis: BOSS.into(),
             since: 0,
         }
@@ -353,7 +353,7 @@ mod tests {
     #[test]
     fn a_soul_is_matched_by_first_commit_whatever_its_address() {
         let mut c = caller(ME);
-        c.subject = "https://repolex.ai/orchard/juniper/soul/Soul/juniper".into();
+        c.subject = "https://subtexture.org/orchard/juniper/soul/Soul/juniper".into();
         assert_eq!(go(&WRITE_ME, Enforced, Some(c)), Ok(()));
     }
 

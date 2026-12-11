@@ -75,7 +75,7 @@ fn ann_hash(transcript_id: &str, a: &Annotation) -> String {
 /// Project annotations for one transcript into a fresh in-memory store.
 ///
 /// `partition` is the engine-opaque prefix the adapter chose (for the soul
-/// adapter, `https://repolex.ai/ravel/Turn/`). Event-anchor IRIs are
+/// adapter, `https://subtexture.org/ravel/Turn/`). Event-anchor IRIs are
 /// `<partition><event_id>` so the annotation's target resolves back to the same
 /// turn node the projector emits.
 pub fn project_annotations(

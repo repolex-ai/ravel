@@ -1416,7 +1416,7 @@ pub fn verify(repo: &Path, log: &MemoryLog) -> Result<Verified> {
     let dangling = crate::graph::query_rows(
         &mem,
         &format!(
-            "SELECT (COUNT(*) AS ?n) WHERE {{ ?m <https://repolex.ai/ontology/ravel/relatedToId> ?c . FILTER(STRSTARTS(STR(?c), \"{}\")) FILTER NOT EXISTS {{ ?c a <https://repolex.ai/ontology/ravel/Memory> }} }}",
+            "SELECT (COUNT(*) AS ?n) WHERE {{ ?m <https://subtexture.org/ontology/ravel/relatedToId> ?c . FILTER(STRSTARTS(STR(?c), \"{}\")) FILTER NOT EXISTS {{ ?c a <https://subtexture.org/ontology/ravel/Memory> }} }}",
             names.memory("")
         ),
     )?;
@@ -1443,7 +1443,7 @@ pub fn verify(repo: &Path, log: &MemoryLog) -> Result<Verified> {
                 .map(|t| format!("<{}> ", names.turn(t)))
                 .collect();
             let q = format!(
-                "SELECT (COUNT(DISTINCT ?t) AS ?n) WHERE {{ VALUES ?t {{ {values} }} GRAPH ?g {{ ?t a <https://repolex.ai/ontology/ravel/Turn> }} }}"
+                "SELECT (COUNT(DISTINCT ?t) AS ?n) WHERE {{ VALUES ?t {{ {values} }} GRAPH ?g {{ ?t a <https://subtexture.org/ontology/ravel/Turn> }} }}"
             );
             found += crate::graph::query_rows(&store, &q)?
                 .first()

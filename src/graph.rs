@@ -16,7 +16,7 @@
 //!    this the hard way — chevron.rs:707.)
 //!
 //! 3. **Same registry / partition.** The partition string
-//!    (`https://repolex.ai/ravel/Turn/` from the soul adapter) is threaded
+//!    (`https://subtexture.org/ravel/Turn/` from the soul adapter) is threaded
 //!    through unchanged; the engine never invents it. Soul scoping is BY STORE,
 //!    not by subject — see `soul.rs`.
 
@@ -868,7 +868,7 @@ mod tests {
             r#"PREFIX ravel: <{RAVEL_NS}>
                PREFIX rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#>
                ASK {{ GRAPH ?g {{ ?t rdf:type ravel:Turn ; ravel:timestamp ?ts .
-                      FILTER(STRSTARTS(STR(?t), "https://repolex.ai/ravel/Turn/")) }} }}"#
+                      FILTER(STRSTARTS(STR(?t), "https://subtexture.org/ravel/Turn/")) }} }}"#
         );
         let ask = SparqlEvaluator::new()
             .parse_query(&turn_q)
@@ -988,7 +988,7 @@ mod tests {
             n("SELECT (COUNT(DISTINCT ?g) AS ?n) WHERE { GRAPH ?g { ?s ?p ?o } }"),
             "2601"
         );
-        assert_eq!(n("SELECT (COUNT(DISTINCT ?g) AS ?n) WHERE { ?g <https://repolex.ai/ontology/ravel/visibility> ?v }"), "2601");
+        assert_eq!(n("SELECT (COUNT(DISTINCT ?g) AS ?n) WHERE { ?g <https://subtexture.org/ontology/ravel/visibility> ?v }"), "2601");
         assert_eq!(store.named_graphs().count(), 2601);
         drop(store);
         std::fs::remove_dir_all(&dir).unwrap();
@@ -1009,21 +1009,23 @@ mod tests {
         // Three statements in the unnamed graph, once, however often it is ingested.
         let rows = said(&store);
         assert_eq!(rows.len(), 3, "{rows:?}");
-        let g = "https://repolex.ai/7r1pl3f0rc3/spacegoat/ravel/NamedGraph/sess-1";
+        let g = "https://subtexture.org/7r1pl3f0rc3/spacegoat/ravel/NamedGraph/sess-1";
         assert!(rows.iter().all(|r| r["g"] == g));
         let objects: Vec<&str> = rows.iter().map(|r| r["o"].as_str()).collect();
-        assert!(objects.contains(&"https://repolex.ai/ontology/ravel/TranscriptGraph"));
+        assert!(objects.contains(&"https://subtexture.org/ontology/ravel/TranscriptGraph"));
         assert!(objects.contains(&"private"));
-        assert!(objects.contains(&"https://repolex.ai/7r1pl3f0rc3/spacegoat/soul/Soul/spacegoat"));
+        assert!(
+            objects.contains(&"https://subtexture.org/7r1pl3f0rc3/spacegoat/soul/Soul/spacegoat")
+        );
         // The turn is under the soul's own root.
         let t = query_rows(
             &store,
-            "SELECT ?t WHERE { GRAPH ?g { ?t a <https://repolex.ai/ontology/ravel/Turn> } }",
+            "SELECT ?t WHERE { GRAPH ?g { ?t a <https://subtexture.org/ontology/ravel/Turn> } }",
         )
         .unwrap();
         assert_eq!(
             t[0]["t"],
-            "https://repolex.ai/7r1pl3f0rc3/spacegoat/ravel/Turn/only"
+            "https://subtexture.org/7r1pl3f0rc3/spacegoat/ravel/Turn/only"
         );
 
         drop_graph(&store, &NamedNode::new(g).unwrap()).unwrap();

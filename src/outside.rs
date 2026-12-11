@@ -24,12 +24,12 @@ use spargebra::{Query, SparqlParser};
 use std::sync::OnceLock;
 
 // The base an outside query is read against is the root of the store being
-// asked, `https://repolex.ai/{squad}/{user}/` (`Names::root`). So
+// asked, `https://subtexture.org/{squad}/{user}/` (`Names::root`). So
 // `<ravel/Turn/x>` and `GRAPH <ravel/NamedGraph/optmem>` mean that store's
 // own, and one saved query works on every soul.
 
 /// The prefix of the names no store holds; calamus drops them from answers.
-pub const ABSTRACT: &str = "https://repolex.ai/ontology/subtexture/";
+pub const ABSTRACT: &str = "https://subtexture.org/ontology/subtexture/";
 
 const SUBTEXTURE_TTL: &str = include_str!("../ontology/subtexture/subtexture.ttl");
 const RAVEL_TTL: &str = include_str!("../ontology/ravel/ravel.ttl");
@@ -135,11 +135,11 @@ mod tests {
                     let ts =
                         chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Millis, true);
                     let nt = format!(
-                        "<{base}ravel/Turn/trial-{n}> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <https://repolex.ai/ontology/ravel/Turn> .\n\
-                         <{base}ravel/Turn/trial-{n}> <https://repolex.ai/ontology/ravel/timestamp> \"{ts}\"^^<http://www.w3.org/2001/XMLSchema#dateTime> .\n\
-                         <{base}ravel/Turn/trial-{n}> <https://repolex.ai/ontology/ravel/role> \"assistant\" .\n\
-                         <{base}ravel/Turn/trial-{n}> <https://repolex.ai/ontology/ravel/text> \"trial line {n}\" .\n\
-                         <{base}ravel/Turn/trial-{n}> <https://repolex.ai/ontology/ravel/parentTurn> <{base}ravel/Turn/trial-{}> .\n",
+                        "<{base}ravel/Turn/trial-{n}> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <https://subtexture.org/ontology/ravel/Turn> .\n\
+                         <{base}ravel/Turn/trial-{n}> <https://subtexture.org/ontology/ravel/timestamp> \"{ts}\"^^<http://www.w3.org/2001/XMLSchema#dateTime> .\n\
+                         <{base}ravel/Turn/trial-{n}> <https://subtexture.org/ontology/ravel/role> \"assistant\" .\n\
+                         <{base}ravel/Turn/trial-{n}> <https://subtexture.org/ontology/ravel/text> \"trial line {n}\" .\n\
+                         <{base}ravel/Turn/trial-{n}> <https://subtexture.org/ontology/ravel/parentTurn> <{base}ravel/Turn/trial-{}> .\n",
                         n.saturating_sub(1)
                     );
                     let parser = oxigraph::io::RdfParser::from_format(RdfFormat::NTriples)
@@ -269,7 +269,7 @@ mod tests {
                 t.elapsed().as_secs_f64()
             );
         };
-        let p = "PREFIX ravel: <https://repolex.ai/ontology/ravel/> PREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>";
+        let p = "PREFIX ravel: <https://subtexture.org/ontology/ravel/> PREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>";
         let rest = "?t ravel:timestamp ?ts ; ravel:role ?role . OPTIONAL { ?t ravel:text ?text } } ORDER BY DESC(?ts) LIMIT 40";
         ask("OF THE LIST", &format!("{p} SELECT ?t ?ts ?role ?text WHERE {{ GRAPH <ravel/NamedGraph/recent> {{ ?l rdfs:member ?t }} {rest}"));
         ask(
@@ -280,11 +280,11 @@ mod tests {
     }
 
     const DATA: &str = r#"
-<https://repolex.ai/ravel/Turn/t1> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <https://repolex.ai/ontology/ravel/Turn> <https://repolex.ai/ravel/NamedGraph/a> .
-<https://repolex.ai/ravel/Turn/t1> <https://repolex.ai/ontology/ravel/role> "user" <https://repolex.ai/ravel/NamedGraph/a> .
-<https://repolex.ai/ravel/Turn/t2> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <https://repolex.ai/ontology/ravel/Turn> <https://repolex.ai/ravel/NamedGraph/b> .
-<https://repolex.ai/ravel/Memory/0-1> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <https://repolex.ai/ontology/ravel/Memory> <https://repolex.ai/ravel/NamedGraph/memory-v1> .
-<https://repolex.ai/ravel/Memory/0-1> <https://repolex.ai/ontology/ravel/relatedToId> <https://repolex.ai/ravel/Turn/t1> <https://repolex.ai/ravel/NamedGraph/memory-v1> .
+<https://subtexture.org/ravel/Turn/t1> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <https://subtexture.org/ontology/ravel/Turn> <https://subtexture.org/ravel/NamedGraph/a> .
+<https://subtexture.org/ravel/Turn/t1> <https://subtexture.org/ontology/ravel/role> "user" <https://subtexture.org/ravel/NamedGraph/a> .
+<https://subtexture.org/ravel/Turn/t2> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <https://subtexture.org/ontology/ravel/Turn> <https://subtexture.org/ravel/NamedGraph/b> .
+<https://subtexture.org/ravel/Memory/0-1> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <https://subtexture.org/ontology/ravel/Memory> <https://subtexture.org/ravel/NamedGraph/memory-v1> .
+<https://subtexture.org/ravel/Memory/0-1> <https://subtexture.org/ontology/ravel/relatedToId> <https://subtexture.org/ravel/Turn/t1> <https://subtexture.org/ravel/NamedGraph/memory-v1> .
 "#;
 
     fn store() -> Store {
@@ -301,8 +301,8 @@ mod tests {
         }
     }
 
-    const P: &str = "PREFIX subtexture: <https://repolex.ai/ontology/subtexture/> \
-                     PREFIX ravel: <https://repolex.ai/ontology/ravel/> ";
+    const P: &str = "PREFIX subtexture: <https://subtexture.org/ontology/subtexture/> \
+                     PREFIX ravel: <https://subtexture.org/ontology/ravel/> ";
 
     #[test]
     fn a_query_with_no_graph_sees_every_graph() {

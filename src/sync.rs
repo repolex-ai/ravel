@@ -2290,11 +2290,11 @@ pub fn diagnose(repo: &Path, sessions_src: Option<&Path>) -> Result<Vec<DiagFind
             Ok("0".into())
         };
         let turns = count(
-            "SELECT (COUNT(?s) AS ?n) WHERE { GRAPH ?g { ?s <https://repolex.ai/ontology/ravel/turnId> ?id } }",
+            "SELECT (COUNT(?s) AS ?n) WHERE { GRAPH ?g { ?s <https://subtexture.org/ontology/ravel/turnId> ?id } }",
         )?;
         let graphs = count("SELECT (COUNT(DISTINCT ?g) AS ?n) WHERE { GRAPH ?g { ?s ?p ?o } }")?;
         let latest = count(
-            "SELECT ?t WHERE { GRAPH ?g { ?s <https://repolex.ai/ontology/ravel/timestamp> ?t } } ORDER BY DESC(?t) LIMIT 1",
+            "SELECT ?t WHERE { GRAPH ?g { ?s <https://subtexture.org/ontology/ravel/timestamp> ?t } } ORDER BY DESC(?t) LIMIT 1",
         )?;
         push(
             false,
@@ -2422,10 +2422,10 @@ mod tests {
         fs::create_dir_all(repo.join(".git")).unwrap();
         sync_soul(&repo, Some(&src)).unwrap();
         let store = graph::open(repo.join(STORE_SUBDIR)).unwrap();
-        let rows = graph::query_rows(&store, "SELECT (COUNT(*) AS ?n) (COUNT(DISTINCT ?t) AS ?d) WHERE { GRAPH ?g { ?t a <https://repolex.ai/ontology/ravel/Turn> } }").unwrap();
+        let rows = graph::query_rows(&store, "SELECT (COUNT(*) AS ?n) (COUNT(DISTINCT ?t) AS ?d) WHERE { GRAPH ?g { ?t a <https://subtexture.org/ontology/ravel/Turn> } }").unwrap();
         assert_eq!(rows[0]["n"], "4", "{rows:?}");
         assert_eq!(rows[0]["d"], "4", "{rows:?}");
-        let owner = graph::query_rows(&store, "SELECT ?g WHERE { GRAPH ?g { <https://repolex.ai/ravel/Turn/a1111111-0000-0000-0000-000000000000> a ?k } }").unwrap();
+        let owner = graph::query_rows(&store, "SELECT ?g WHERE { GRAPH ?g { <https://subtexture.org/ravel/Turn/a1111111-0000-0000-0000-000000000000> a ?k } }").unwrap();
         assert!(
             owner[0]["g"].ends_with("/s1"),
             "the original session owns its turns: {owner:?}"
@@ -2446,7 +2446,7 @@ mod tests {
         fs::write(mirror.join("s2.jsonl"), f2).unwrap();
         sync_soul(&repo, Some(&src)).unwrap();
         let store = graph::open(repo.join(STORE_SUBDIR)).unwrap();
-        let rows = graph::query_rows(&store, "SELECT (COUNT(*) AS ?n) (COUNT(DISTINCT ?t) AS ?d) WHERE { GRAPH ?g { ?t a <https://repolex.ai/ontology/ravel/Turn> } }").unwrap();
+        let rows = graph::query_rows(&store, "SELECT (COUNT(*) AS ?n) (COUNT(DISTINCT ?t) AS ?d) WHERE { GRAPH ?g { ?t a <https://subtexture.org/ontology/ravel/Turn> } }").unwrap();
         assert_eq!(
             (rows[0]["n"].as_str(), rows[0]["d"].as_str()),
             ("6", "6"),
@@ -2483,7 +2483,7 @@ mod tests {
         };
         let turns = || {
             let store = graph::open_read_only(repo.join(STORE_SUBDIR)).unwrap();
-            let rows = graph::query_rows(&store, "SELECT (COUNT(DISTINCT ?t) AS ?d) WHERE { GRAPH ?g { ?t a <https://repolex.ai/ontology/ravel/Turn> } }").unwrap();
+            let rows = graph::query_rows(&store, "SELECT (COUNT(DISTINCT ?t) AS ?d) WHERE { GRAPH ?g { ?t a <https://subtexture.org/ontology/ravel/Turn> } }").unwrap();
             rows[0]["d"].parse::<u32>().unwrap()
         };
         let mirror = repo.join(TRANSCRIPTS_SUBDIR).join("live.jsonl");
@@ -2990,7 +2990,7 @@ mod tests {
         let names = crate::names::Names::new("7r1pl3f0rc3", "kira").unwrap();
         let mut manifest = std::collections::HashMap::new();
         let turns = |store: &oxigraph::store::Store| {
-            graph::query_rows(store, "SELECT ?t ?x ?p WHERE { GRAPH ?g { ?t <https://repolex.ai/ontology/ravel/text> ?x OPTIONAL { ?t <https://repolex.ai/ontology/ravel/parentTurn> ?p } } } ORDER BY ?t").unwrap()
+            graph::query_rows(store, "SELECT ?t ?x ?p WHERE { GRAPH ?g { ?t <https://subtexture.org/ontology/ravel/text> ?x OPTIONAL { ?t <https://subtexture.org/ontology/ravel/parentTurn> ?p } } } ORDER BY ?t").unwrap()
         };
         let pass = |manifest: &mut std::collections::HashMap<String, String>| {
             let mut st = AgyStats::default();
@@ -3261,11 +3261,11 @@ mod claude_ai_tests {
     /// Turns in the store, and the text of one turn.
     fn turns(repo: &Path) -> (usize, Option<String>) {
         let store = graph::open(repo.join(STORE_SUBDIR)).unwrap();
-        let q = "SELECT (COUNT(DISTINCT ?t) AS ?n) WHERE { GRAPH ?g { ?t a <https://repolex.ai/ontology/ravel/Turn> } }";
+        let q = "SELECT (COUNT(DISTINCT ?t) AS ?n) WHERE { GRAPH ?g { ?t a <https://subtexture.org/ontology/ravel/Turn> } }";
         let n = graph::query_rows(&store, q).unwrap()[0]["n"]
             .parse()
             .unwrap();
-        let q = "SELECT ?x WHERE { GRAPH ?g { <https://repolex.ai/ravel/Turn/m4> <https://repolex.ai/ontology/ravel/text> ?x } }";
+        let q = "SELECT ?x WHERE { GRAPH ?g { <https://subtexture.org/ravel/Turn/m4> <https://subtexture.org/ontology/ravel/text> ?x } }";
         let x = graph::query_rows(&store, q)
             .unwrap()
             .first()
@@ -3388,7 +3388,7 @@ mod moved_session_tests {
         let store = graph::open_read_only(repo.join(STORE_SUBDIR)).unwrap();
         let mut ids: Vec<String> = graph::query_rows(
             &store,
-            "SELECT DISTINCT ?id WHERE { GRAPH ?g { ?t <https://repolex.ai/ontology/ravel/turnId> ?id } }",
+            "SELECT DISTINCT ?id WHERE { GRAPH ?g { ?t <https://subtexture.org/ontology/ravel/turnId> ?id } }",
         )
         .unwrap()
         .into_iter()

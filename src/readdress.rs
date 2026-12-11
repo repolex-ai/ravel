@@ -1,8 +1,8 @@
 //! Move a store that was written under the old addresses to the soul's own.
 //!
 //! The old addresses are the same for every soul's store,
-//! `https://repolex.ai/ravel/…`. A soul's own start with the soul's root,
-//! `https://repolex.ai/{squad}/{user}/ravel/…` ([`crate::names`]).
+//! `https://subtexture.org/ravel/…`. A soul's own start with the soul's root,
+//! `https://subtexture.org/{squad}/{user}/ravel/…` ([`crate::names`]).
 //!
 //! The move builds a second store beside the first, copies every statement
 //! across with its addresses changed, describes each graph, checks the two
@@ -108,7 +108,7 @@ pub fn open_current(repo: &Path, names: &Names) -> Result<Store> {
 fn turns(store: &Store) -> Result<usize> {
     let rows = graph::query_rows(
         store,
-        "SELECT (COUNT(DISTINCT ?t) AS ?n) WHERE { GRAPH ?g { ?t a <https://repolex.ai/ontology/ravel/Turn> } }",
+        "SELECT (COUNT(DISTINCT ?t) AS ?n) WHERE { GRAPH ?g { ?t a <https://subtexture.org/ontology/ravel/Turn> } }",
     )?;
     rows.first()
         .and_then(|r| r.get("n"))
@@ -250,12 +250,12 @@ mod tests {
     use oxigraph::io::RdfFormat;
 
     const OLD: &str = r#"
-<https://repolex.ai/ravel/Turn/t1> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <https://repolex.ai/ontology/ravel/Turn> <https://repolex.ai/ravel/NamedGraph/a> .
-<https://repolex.ai/ravel/Turn/t1> <https://repolex.ai/ontology/ravel/text> "see <https://repolex.ai/ravel/Turn/t0>" <https://repolex.ai/ravel/NamedGraph/a> .
-<https://repolex.ai/ravel/Turn/t2> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <https://repolex.ai/ontology/ravel/Turn> <https://repolex.ai/ravel/NamedGraph/b> .
-<https://repolex.ai/ravel/Claim/c1> <http://www.w3.org/1999/02/22-rdf-syntax-ns#reifies> <<( <https://repolex.ai/ravel/Turn/t2> <https://repolex.ai/ontology/ravel/replyTo> <https://repolex.ai/ravel/Turn/t1> )>> <https://repolex.ai/ravel/NamedGraph/b> .
-<https://repolex.ai/ravel/Turn/t2> <https://repolex.ai/ontology/ravel/claimedSenderSoul> <https://repolex.ai/7r1pl3f0rc3/m4xx/soul/Soul/m4xx> <https://repolex.ai/ravel/NamedGraph/b> .
-<https://repolex.ai/ravel/Memory/0-1> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <https://repolex.ai/ontology/ravel/Memory> <https://repolex.ai/ravel/NamedGraph/memory-v1> .
+<https://subtexture.org/ravel/Turn/t1> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <https://subtexture.org/ontology/ravel/Turn> <https://subtexture.org/ravel/NamedGraph/a> .
+<https://subtexture.org/ravel/Turn/t1> <https://subtexture.org/ontology/ravel/text> "see <https://subtexture.org/ravel/Turn/t0>" <https://subtexture.org/ravel/NamedGraph/a> .
+<https://subtexture.org/ravel/Turn/t2> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <https://subtexture.org/ontology/ravel/Turn> <https://subtexture.org/ravel/NamedGraph/b> .
+<https://subtexture.org/ravel/Claim/c1> <http://www.w3.org/1999/02/22-rdf-syntax-ns#reifies> <<( <https://subtexture.org/ravel/Turn/t2> <https://subtexture.org/ontology/ravel/replyTo> <https://subtexture.org/ravel/Turn/t1> )>> <https://subtexture.org/ravel/NamedGraph/b> .
+<https://subtexture.org/ravel/Turn/t2> <https://subtexture.org/ontology/ravel/claimedSenderSoul> <https://subtexture.org/7r1pl3f0rc3/m4xx/soul/Soul/m4xx> <https://subtexture.org/ravel/NamedGraph/b> .
+<https://subtexture.org/ravel/Memory/0-1> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <https://subtexture.org/ontology/ravel/Memory> <https://subtexture.org/ravel/NamedGraph/memory-v1> .
 "#;
 
     fn scratch(tag: &str) -> PathBuf {
@@ -285,41 +285,41 @@ mod tests {
 
         let s = graph::open(&store_dir).unwrap();
         assert!(!is_old(&s, &names).unwrap());
-        let root = "https://repolex.ai/7r1pl3f0rc3/spacegoat/ravel/";
+        let root = "https://subtexture.org/7r1pl3f0rc3/spacegoat/ravel/";
         let ask = |q: &str| graph::query_rows(&s, q).unwrap();
         // No address is left under the old base, as subject, object, graph,
         // or inside a triple term.
         let dump: Vec<String> = s.iter().map(|q| q.unwrap().to_string()).collect();
         for line in &dump {
-            let without_text = line.replace("\"see <https://repolex.ai/ravel/Turn/t0>\"", "");
+            let without_text = line.replace("\"see <https://subtexture.org/ravel/Turn/t0>\"", "");
             assert!(
-                !without_text.contains("<https://repolex.ai/ravel/"),
+                !without_text.contains("<https://subtexture.org/ravel/"),
                 "old address left in: {line}"
             );
         }
         // Text is not an address: the quoted one is exactly as it was.
         assert!(dump
             .iter()
-            .any(|l| l.contains("\"see <https://repolex.ai/ravel/Turn/t0>\"")));
+            .any(|l| l.contains("\"see <https://subtexture.org/ravel/Turn/t0>\"")));
         // Another soul's address is not ravel's to move.
         assert!(dump
             .iter()
-            .any(|l| l.contains("<https://repolex.ai/7r1pl3f0rc3/m4xx/soul/Soul/m4xx>")));
+            .any(|l| l.contains("<https://subtexture.org/7r1pl3f0rc3/m4xx/soul/Soul/m4xx>")));
         // The triple term moved with everything else.
         assert!(dump
             .iter()
             .any(|l| l.contains(&format!("<<( <{root}Turn/t2>"))));
         // Each transcript graph is described in the unnamed graph.
         let described = ask(
-            "SELECT ?g ?o WHERE { ?g a <https://repolex.ai/ontology/ravel/TranscriptGraph> ; \
-             <https://repolex.ai/ontology/ravel/owner> ?o ; \
-             <https://repolex.ai/ontology/ravel/visibility> \"private\" } ORDER BY ?g",
+            "SELECT ?g ?o WHERE { ?g a <https://subtexture.org/ontology/ravel/TranscriptGraph> ; \
+             <https://subtexture.org/ontology/ravel/owner> ?o ; \
+             <https://subtexture.org/ontology/ravel/visibility> \"private\" } ORDER BY ?g",
         );
         assert_eq!(described.len(), 2);
         assert_eq!(described[0]["g"], format!("{root}NamedGraph/a"));
         assert_eq!(
             described[0]["o"],
-            "https://repolex.ai/7r1pl3f0rc3/spacegoat/soul/Soul/spacegoat"
+            "https://subtexture.org/7r1pl3f0rc3/spacegoat/soul/Soul/spacegoat"
         );
         drop(s);
 
@@ -345,7 +345,7 @@ mod tests {
                     .cloned()
                     .unwrap_or_default()
             };
-            let r = "https://repolex.ai/ontology/ravel/";
+            let r = "https://subtexture.org/ontology/ravel/";
             println!("{label}");
             println!("  statements        {}", s.len().unwrap());
             println!(
@@ -378,7 +378,7 @@ mod tests {
                     "SELECT (COUNT(DISTINCT ?g) AS ?n) WHERE {{ ?g <{r}visibility> ?v }}"
                 ))
             );
-            println!("  old addresses     {}", one("SELECT (COUNT(*) AS ?n) WHERE { GRAPH ?g { ?s ?p ?o } FILTER(STRSTARTS(STR(?s), \"https://repolex.ai/ravel/\")) }"));
+            println!("  old addresses     {}", one("SELECT (COUNT(*) AS ?n) WHERE { GRAPH ?g { ?s ?p ?o } FILTER(STRSTARTS(STR(?s), \"https://subtexture.org/ravel/\")) }"));
         };
         {
             let s = graph::open_read_only(&store_dir).unwrap();
@@ -393,7 +393,7 @@ mod tests {
         counts(&s, "AFTER");
         // What an outside caller sees: base names, and a short address read
         // against this soul's root.
-        let p = "PREFIX subtexture: <https://repolex.ai/ontology/subtexture/> PREFIX ravel: <https://repolex.ai/ontology/ravel/>";
+        let p = "PREFIX subtexture: <https://subtexture.org/ontology/subtexture/> PREFIX ravel: <https://subtexture.org/ontology/ravel/>";
         for (label, q) in [
             ("?g a subtexture:NamedGraph", format!("{p} SELECT (COUNT(DISTINCT ?g) AS ?n) WHERE {{ ?g a subtexture:NamedGraph }}")),
             ("?g a subtexture:DefaultGraph", format!("{p} SELECT (COUNT(DISTINCT ?g) AS ?n) WHERE {{ ?g a subtexture:DefaultGraph }}")),

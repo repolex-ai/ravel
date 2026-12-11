@@ -460,7 +460,7 @@ pub fn measure_conversation(
     }))
 }
 
-const PREFIXES: &str = "PREFIX ravel: <https://repolex.ai/ontology/ravel/>\n\
+const PREFIXES: &str = "PREFIX ravel: <https://subtexture.org/ontology/ravel/>\n\
 PREFIX oa: <http://www.w3.org/ns/oa#>\n\
 PREFIX prov: <http://www.w3.org/ns/prov#>\n\
 PREFIX rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#>\n";

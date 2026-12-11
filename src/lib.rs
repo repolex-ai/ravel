@@ -300,7 +300,7 @@ impl Event {
 
 /// The engine namespace for the ravel ontology — VOCABULARY only (classes,
 /// properties). Instance data never lives under this prefix.
-pub const RAVEL_NS: &str = "https://repolex.ai/ontology/ravel/";
+pub const RAVEL_NS: &str = "https://subtexture.org/ontology/ravel/";
 
 // Instance addresses (turns, named graphs, memories) are per soul and come
 // from [`names::Names`]. Vocabulary and data never share a prefix.

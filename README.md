@@ -66,7 +66,7 @@ ravel
 #   memory: written by claude-code (claude-haiku-5-5) on the subscription, every 10 min
 #   my-squad/ada  /home/me/souls/ada
 #       last pass 2026-01-15T09:30:05-08:00  mirrored 1 (unchanged 40), ingested 1 session(s) (40 skipped), 3 turns; agy 0 conversation(s)
-#       addresses start https://repolex.ai/my-squad/ada/ravel/
+#       addresses start https://subtexture.org/my-squad/ada/ravel/
 #       memory 2026-01-15 09:20: 2 notes and 3 merges from 12 turns
 
 # 2. Inside a soul repo: its backup's health, its store, its memory. Exit 1 means look.
@@ -75,7 +75,7 @@ ravel status
 # 3. What the graph holds: `ravel sparql help` shows every class and property,
 #    where things are stored (every pattern goes inside GRAPH), and three examples
 ravel sparql help
-ravel sparql 'SELECT (COUNT(DISTINCT ?t) AS ?turns) WHERE { GRAPH ?g { ?t a <https://repolex.ai/ontology/ravel/Turn> } }'
+ravel sparql 'SELECT (COUNT(DISTINCT ?t) AS ?turns) WHERE { GRAPH ?g { ?t a <https://subtexture.org/ontology/ravel/Turn> } }'
 
 # 4. Another soul, by its username, its squad/username, or a path
 ravel status ada
@@ -348,7 +348,7 @@ raveld keeps no pid file: it is found by its process name, and
 
 A soul is named by its squad and its username, `squad/username`, read from
 the repository's `.lex/repo.yml`. The same name starts every address in its
-graph (`https://repolex.ai/<squad>/<username>/ravel/…`) and every raveld
+graph (`https://subtexture.org/<squad>/<username>/ravel/…`) and every raveld
 route for it (`/ravel/<squad>/<username>/…`, written `/ravel/{org}/{store}/…`
 in the route table below: the org is the squad, the store the username). On the command line the
 username alone is enough when only one soul has it.
@@ -402,7 +402,7 @@ Of `ravel.ttl`: the copy shipped in
 byte-identical; CI checks it on every push, along with the seven graph-only
 properties the kit checker would otherwise call errors.
 
-The store partitions data into named graphs under `https://repolex.ai/<squad>/<username>/ravel/NamedGraph/`:
+The store partitions data into named graphs under `https://subtexture.org/<squad>/<username>/ravel/NamedGraph/`:
 - **Transcripts**: Each transcript has its own named graph (`<…/NamedGraph/<transcript_id>>`) containing `ravel:Turn` nodes linked by `ravel:parentTurn`.
 - **Topology**: what `ravel topology` found in one conversation, in
   `<…/NamedGraph/<conversation_id>--spectral-spo>`, a `ravel:ReaderGraph`.
