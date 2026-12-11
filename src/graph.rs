@@ -1014,7 +1014,9 @@ mod tests {
         let objects: Vec<&str> = rows.iter().map(|r| r["o"].as_str()).collect();
         assert!(objects.contains(&"https://subtexture.org/ontology/ravel/TranscriptGraph"));
         assert!(objects.contains(&"private"));
-        assert!(objects.contains(&"https://subtexture.org/7r1pl3f0rc3/spacegoat/soul/Soul/spacegoat"));
+        assert!(
+            objects.contains(&"https://subtexture.org/7r1pl3f0rc3/spacegoat/soul/Soul/spacegoat")
+        );
         // The turn is under the soul's own root.
         let t = query_rows(
             &store,

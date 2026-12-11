@@ -208,7 +208,8 @@ mod tests {
 
     #[test]
     fn the_machine_owner_is_the_last_part_of_the_owner_address() {
-        let j = r#"{"owner":"https://subtexture.org/7r1pl3f0rc3/goodlux/soul/Soul/goodlux","since":1}"#;
+        let j =
+            r#"{"owner":"https://subtexture.org/7r1pl3f0rc3/goodlux/soul/Soul/goodlux","since":1}"#;
         assert_eq!(owner_username(j).as_deref(), Some("goodlux"));
         assert_eq!(
             owner_username(r#"{"owner":"https://x/Soul/Not-Plain"}"#),
