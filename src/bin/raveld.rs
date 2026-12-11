@@ -8,17 +8,18 @@
 //!   raveld status   say whether one is running, and what it has been doing
 //!   raveld reword-api <soul folder> [workers] [limit] [--within lo-hi] [--log dir]
 //!                   one-off: rewrite that soul's merges left in an older
-//!                   wording, through the Anthropic API on the key in the
-//!                   keychain, `workers` calls at once (default 8). Billed per
-//!                   call; refuses unless `memory.reword` is off, so the
-//!                   daemon is not rewording the same memory at the same time.
+//!                   wording, through Claude Code on the subscription,
+//!                   `workers` calls at once (default 8). Refuses unless
+//!                   `memory.reword` is off, so the daemon is not rewording
+//!                   the same memory at the same time.
 //!   raveld renote-api <soul folder> [workers] [limit] [--within lo-hi] [--log dir]
 //!                   one-off, the same way: write again each note that judges
 //!                   conduct ("breach", "without his OK"), from its own turns.
 //!                   Run reword-api after it, so the merges above are rebuilt.
 //!
-//!   --subscription  write through Claude Code on the subscription instead,
-//!                   nothing billed per call
+//!   --api           write through the Anthropic API on the key in the
+//!                   keychain instead: faster, and billed per call, so only
+//!                   after the cost is agreed
 //!   --touched       reword-api only: just the merges that hold a note
 //!                   renote-api wrote again
 //!   --within lo-hi  only notes and merges in positions lo to hi, inclusive
@@ -287,7 +288,7 @@ struct ApiRun {
 fn api_run(path: &str, rest: &[&str]) -> Result<ApiRun> {
     use ravel::{daemon::memory::soul_name, memory_log::MemoryLog, writer};
     let mut pos = Vec::new();
-    let (mut within, mut log_dir, mut sub, mut touched) = (None, None, false, false);
+    let (mut within, mut log_dir, mut api, mut touched) = (None, None, false, false);
     let mut it = rest.iter();
     while let Some(a) = it.next() {
         match *a {
@@ -306,7 +307,9 @@ fn api_run(path: &str, rest: &[&str]) -> Result<ApiRun> {
                         .ok_or_else(|| anyhow::anyhow!("--log needs a folder"))?,
                 ))
             }
-            "--subscription" => sub = true,
+            "--api" => api = true,
+            // The default; still accepted so an older command line reads the same.
+            "--subscription" => {}
             "--touched" => touched = true,
             x => pos.push(x),
         }
@@ -339,10 +342,10 @@ fn api_run(path: &str, rest: &[&str]) -> Result<ApiRun> {
             MemoryLog::for_soul(&repo)
         }
     };
-    let llm: Box<dyn writer::Llm> = if sub {
-        Box::new(writer::ClaudeCode::new(&m.model)?)
-    } else {
+    let llm: Box<dyn writer::Llm> = if api {
         Box::new(writer::AnthropicApi::from_keychain(&m.model)?)
+    } else {
+        Box::new(writer::ClaudeCode::new(&m.model)?)
     };
     Ok(ApiRun {
         name: soul_name(&repo),
